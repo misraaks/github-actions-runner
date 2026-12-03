@@ -1,11 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if command -v cygpath >/dev/null 2>&1; then
+    export MSYS_NO_PATHCONV=1
+    export MSYS2_ARG_CONV_EXCL="*"
+fi
+
+normalize_host_path() {
+    local p="$1"
+    if command -v cygpath >/dev/null 2>&1; then
+        cygpath -m "${p}"
+    else
+        printf '%s' "${p}"
+    fi
+}
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-ENV_FILE="${ENV_FILE:-${REPO_ROOT}/.env}"
-BASE_COMPOSE="${REPO_ROOT}/docker-compose.yml"
-REPOS_COMPOSE="${REPO_ROOT}/docker-compose.repos.yml"
+REPO_ROOT="$(normalize_host_path "$(cd "${SCRIPT_DIR}/.." && pwd)")"
+ENV_FILE="$(normalize_host_path "${ENV_FILE:-${REPO_ROOT}/.env}")"
+BASE_COMPOSE="$(normalize_host_path "${REPO_ROOT}/docker-compose.yml")"
+REPOS_COMPOSE="$(normalize_host_path "${REPO_ROOT}/docker-compose.repos.yml")"
 
 usage() {
     cat <<'EOF'
@@ -101,7 +115,7 @@ generate_compose_file() {
     local runner_image="${RUNNER_IMAGE:-ghcr.io/your-org/github-actions-runner:latest}"
     local build_local="${RUNNER_BUILD_LOCAL:-false}"
     local app_key_host_path="${GH_APP_PRIVATE_KEY_HOST_PATH:-}"
-    local repo slug service_name runner_name tmp_file
+    local image_expr repo slug service_name runner_name tmp_file
 
     if [[ "${runner_mode}" != "ephemeral" && "${runner_mode}" != "persistent" ]]; then
         err "Invalid RUNNER_MODE='${runner_mode}'. Must be 'ephemeral' or 'persistent'."
@@ -109,7 +123,9 @@ generate_compose_file() {
     fi
 
     if [[ "${build_local}" == "true" && "${runner_image}" == "ghcr.io/your-org/github-actions-runner:latest" ]]; then
-        runner_image="github-actions-runner:local"
+        image_expr="github-actions-runner:local"
+    else
+        image_expr="\${RUNNER_IMAGE:-${runner_image}}"
     fi
 
     tmp_file="$(mktemp "${REPOS_COMPOSE}.XXXXXX")"
@@ -120,7 +136,7 @@ generate_compose_file() {
 # Regenerate with: ./scripts/setup-repos.sh sync
 
 x-repo-runner-base: &repo-runner-base
-  image: \${RUNNER_IMAGE:-${runner_image}}
+  image: ${image_expr}
 EOF
         if [[ "${build_local}" == "true" ]]; then
             cat <<EOF
@@ -131,6 +147,7 @@ EOF
         cat <<'EOF'
   restart: unless-stopped
   user: "1001:1001"
+  stop_grace_period: 30s
   security_opt:
     - no-new-privileges:true
   cap_drop:
@@ -271,6 +288,7 @@ cmd_register() {
         runner_name="${runner_prefix}-${slug}"
 
         remote_id="$(gh api "repos/${repo}/actions/runners" --jq ".runners[] | select(.name == \"${runner_name}\") | .id" 2>/dev/null || true)"
+        remote_id="${remote_id//$'\r'/}"
         has_local="false"
         if compose_cmd run --rm --no-deps --entrypoint sh "${service_name}" -c 'test -f /opt/runner/config/.runner && test -f /opt/runner/config/.credentials' >/dev/null 2>&1; then
             has_local="true"
@@ -283,6 +301,7 @@ cmd_register() {
 
         log "Registering persistent runner '${runner_name}' for ${repo}..."
         reg_token="$(gh api -X POST "repos/${repo}/actions/runners/registration-token" --jq '.token')"
+        reg_token="${reg_token%$'\r'}"
         compose_cmd run --rm --no-deps \
             -e DOCKER_HOST="" \
             -e REGISTRATION_TOKEN="${reg_token}" \
@@ -308,6 +327,7 @@ cmd_deregister() {
         compose_cmd stop "${service_name}" >/dev/null 2>&1 || true
 
         runner_ids="$(gh api "repos/${repo}/actions/runners" --jq ".runners[] | select(.name == \"${runner_name}\") | .id" 2>/dev/null || true)"
+        runner_ids="${runner_ids//$'\r'/}"
         if [[ -n "${runner_ids}" ]]; then
             for rid in ${runner_ids}; do
                 log "Deleting GitHub runner '${runner_name}' (id=${rid}) from ${repo}..."
@@ -325,7 +345,7 @@ cmd_deregister() {
 
 cmd_status() {
     local runner_prefix="${RUNNER_NAME_PREFIX:-runner}"
-    local repo slug runner_name runners_json line
+    local repo slug runner_name line st busy labels
 
     if command -v docker >/dev/null 2>&1; then
         log "Container status:"
@@ -338,11 +358,10 @@ cmd_status() {
         for repo in "${REPO_LIST[@]}"; do
             slug="$(slugify_repo "${repo}")"
             runner_name="${runner_prefix}-${slug}"
-            runners_json="$(gh api "repos/${repo}/actions/runners" 2>/dev/null || echo '{"runners":[]}')"
-            line="$(printf '%s' "${runners_json}" | jq -r --arg name "${runner_name}" '
-                (.runners[] | select(.name == $name)) // empty |
-                "\(.status)\t\(.busy)\t\([.labels[].name] | join(","))"
-            ' | head -n1 || true)"
+            line="$(gh api "repos/${repo}/actions/runners" \
+                --jq "(.runners[] | select(.name == \"${runner_name}\")) | [(.status // \"\"), ((.busy // false) | tostring), ([.labels[]?.name] | join(\",\"))] | @tsv" \
+                2>/dev/null | head -n1 || true)"
+            line="${line%$'\r'}"
             if [[ -n "${line}" ]]; then
                 IFS=$'\t' read -r st busy labels <<< "${line}"
                 printf '%-35s %-30s %-10s %-8s %s\n' "${repo}" "${runner_name}" "${st}" "${busy}" "${labels}"
@@ -367,6 +386,7 @@ main() {
                     err "--env-file requires a path argument."
                     exit 1
                 fi
+                ENV_FILE="$(normalize_host_path "${ENV_FILE}")"
                 ;;
             -h|--help)
                 usage

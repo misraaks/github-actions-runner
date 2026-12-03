@@ -1,6 +1,8 @@
 x-runner-defaults: &runner-defaults
   image: ${RUNNER_IMAGE:-ghcr.io/your-org/github-actions-runner:latest}
   restart: unless-stopped
+  user: "1001:1001"
+  stop_grace_period: 30s
   security_opt:
     - no-new-privileges:true
   cap_drop:
@@ -32,16 +34,28 @@ x-runner-defaults: &runner-defaults
 services:
   dind:
     image: docker:29-dind@sha256:788c403e819858c41171119a6fa32ac79431d3ea5b50596a9712a5a7db5a1679
+    hostname: dind
     privileged: true
     restart: unless-stopped
     environment:
       DOCKER_TLS_CERTDIR: /certs
+      DOCKER_TLS_SAN: DNS:dind
     healthcheck:
-      test: ["CMD", "docker", "info"]
+      test:
+        [
+          "CMD",
+          "docker",
+          "--host=tcp://dind:2376",
+          "--tlsverify",
+          "--tlscacert=/certs/client/ca.pem",
+          "--tlscert=/certs/client/cert.pem",
+          "--tlskey=/certs/client/key.pem",
+          "info",
+        ]
       interval: 5s
       timeout: 5s
       retries: 12
-      start_period: 10s
+      start_period: 20s
     volumes:
       - dind-certs:/certs
       - dind-storage:/var/lib/docker

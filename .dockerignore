@@ -10,4 +10,6 @@ secrets/
 README.md
 LICENSE
 scripts/setup-repos.sh
+scripts/setup-repos.ps1
 scripts/toggle-runner.sh
+scripts/toggle-runner.ps1
