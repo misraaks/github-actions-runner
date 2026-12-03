@@ -53,7 +53,7 @@ mint_github_app_token() {
     resp="$(curl -fsSL -X POST \
         -H "Accept: application/vnd.github+json" \
         -H "Authorization: Bearer ${jwt}" \
-        -H "X-GitHub-Api-Version: 2022-11-28" \
+        -H "X-GitHub-Api-Version: 2026-03-10" \
         "https://api.github.com/app/installations/${GH_APP_INSTALLATION_ID}/access_tokens")"
 
     token="$(printf '%s' "${resp}" | jq -r '.token // empty')"
@@ -102,7 +102,7 @@ fetch_runner_token() {
     resp="$(curl -fsSL -X POST \
         -H "Accept: application/vnd.github+json" \
         -H "Authorization: Bearer ${api_token}" \
-        -H "X-GitHub-Api-Version: 2022-11-28" \
+        -H "X-GitHub-Api-Version: 2026-03-10" \
         "https://api.github.com/${api_path}")"
 
     runner_token="$(printf '%s' "${resp}" | jq -r '.token // empty')"

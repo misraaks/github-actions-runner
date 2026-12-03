@@ -31,6 +31,7 @@ jobs:
           LATEST_TAG="$(curl -fsSL \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "X-GitHub-Api-Version: 2026-03-10" \
             "https://api.github.com/repos/actions/runner/releases/latest" | jq -r '.tag_name')"
           LATEST_VERSION="${LATEST_TAG#v}"
 
