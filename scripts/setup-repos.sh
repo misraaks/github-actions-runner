@@ -27,7 +27,7 @@ Usage: ./scripts/setup-repos.sh [--env-file PATH] <command>
 
 Commands:
   sync        Generate docker-compose.repos.yml from .env and validate Compose config
-  up          Sync and start DinD, init-volumes, and all configured repo runners
+  up          Sync and start DinD, init-volumes, init-tools, and all configured repo runners
   down        Stop and remove all Compose services
   register    Register persistent runners via local gh CLI (idempotent)
   deregister  Remove runner registrations via gh CLI and stop services
@@ -146,7 +146,7 @@ EOF
         fi
         cat <<'EOF'
   restart: unless-stopped
-  user: "1001:1001"
+  user: "10001:10001"
   stop_grace_period: 30s
   security_opt:
     - no-new-privileges:true
@@ -157,9 +157,12 @@ EOF
       condition: service_healthy
     init-volumes:
       condition: service_completed_successfully
+    init-tools:
+      condition: service_completed_successfully
   volumes:
     - dind-certs:/certs:ro
     - runner-toolcache:/opt/hostedtoolcache
+    - runner-mise:/opt/mise
     - runner-pkgcache:/cache
     - runner-work:/runner-work
   networks:
@@ -167,6 +170,28 @@ EOF
 
 services:
 EOF
+
+        if [[ "${runner_mode}" == "persistent" ]]; then
+            cat <<'EOF'
+  init-volumes:
+    volumes:
+EOF
+            for repo in "${REPO_LIST[@]}"; do
+                slug="$(slugify_repo "${repo}")"
+                cat <<EOF
+      - runner-config-${slug}:/runner-configs/${slug}
+EOF
+            done
+        fi
+
+        if [[ "${build_local}" == "true" ]]; then
+            cat <<EOF
+  init-tools:
+    image: ${image_expr}
+    build:
+      context: .
+EOF
+        fi
 
         for repo in "${REPO_LIST[@]}"; do
             slug="$(slugify_repo "${repo}")"
@@ -185,6 +210,7 @@ EOF
       RUNNER_MODE: "${runner_mode}"
       RUNNER_LABELS: "\${RUNNER_LABELS:-}"
       RUNNER_GROUP: "\${RUNNER_GROUP:-}"
+      RUNNER_TOOLS: "\${RUNNER_TOOLS-node@24}"
       RUNNER_WORKDIR: "/runner-work/${slug}"
       RUNNER_CONFIG_DIR: "/opt/runner/config"
 EOF
@@ -202,6 +228,7 @@ EOF
     volumes:
       - dind-certs:/certs:ro
       - runner-toolcache:/opt/hostedtoolcache
+      - runner-mise:/opt/mise
       - runner-pkgcache:/cache
       - runner-work:/runner-work
 EOF
@@ -281,6 +308,8 @@ cmd_register() {
     if [[ "${RUNNER_BUILD_LOCAL:-false}" == "true" ]]; then
         compose_cmd build
     fi
+
+    compose_cmd run --rm --no-deps init-volumes
 
     for repo in "${REPO_LIST[@]}"; do
         slug="$(slugify_repo "${repo}")"

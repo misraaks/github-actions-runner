@@ -38,6 +38,7 @@ jobs:
         run: |
           set -euo pipefail
           ./scripts/setup-repos.sh --env-file .env.example sync
+          RUNNER_MODE=persistent ./scripts/setup-repos.sh --env-file .env.example sync
           rm -f docker-compose.repos.yml
 
       - name: Validate PowerShell script syntax
@@ -111,13 +112,21 @@ jobs:
         run: |
           docker run --rm --entrypoint bash "github-actions-runner:ci-${{ matrix.runner }}" -c '
             set -euo pipefail
-            test "$(id -u)" = "1001"
+            test "$(id -u)" = "10001"
+            test "$(id -g)" = "10001"
             test -x /opt/runner/entrypoint.sh
+            test -x /opt/runner/init-tools.sh
             test -x /opt/runner/hooks/job-started.sh
             test -x /opt/runner/hooks/job-completed.sh
+            test "${PNPM_STORE_DIR}" = "/runner-work/.pnpm-store"
+            test "${npm_config_store_dir}" = "/runner-work/.pnpm-store"
             git --version
             jq --version
             gh --version
+            mise --version
             docker --version
             /opt/runner/bin/Runner.Listener --version
+            RUNNER_TOOLS="node@24" /opt/runner/init-tools.sh
+            source /opt/mise/env.sh
+            node --version | grep -Eq "^v24\."
           '

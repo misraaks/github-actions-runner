@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Clean job workspace contents after completion while preserving /cache and /opt/hostedtoolcache.
+# Clean job workspace contents after completion while preserving /cache, /opt/hostedtoolcache, /opt/mise, and /runner-work/.pnpm-store.
 if [[ -z "${GITHUB_WORKSPACE:-}" ]] || [[ ! -d "${GITHUB_WORKSPACE}" ]]; then
     exit 0
 fi
 
 case "${GITHUB_WORKSPACE}" in
-    /|/cache|/cache/*|/opt|/opt/*|/runner-work)
+    /|/cache|/cache/*|/opt|/opt/*|/runner-work|/runner-work/.pnpm-store|/runner-work/.pnpm-store/*)
         echo "Refusing to clean unsafe GITHUB_WORKSPACE path: ${GITHUB_WORKSPACE}" >&2
         exit 0
         ;;
