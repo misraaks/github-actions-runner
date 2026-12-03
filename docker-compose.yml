@@ -1,0 +1,112 @@
+x-runner-defaults: &runner-defaults
+  image: ${RUNNER_IMAGE:-ghcr.io/your-org/github-actions-runner:latest}
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  depends_on:
+    dind:
+      condition: service_healthy
+    init-volumes:
+      condition: service_completed_successfully
+  environment:
+    DOCKER_HOST: tcp://dind:2376
+    DOCKER_TLS_VERIFY: "1"
+    DOCKER_CERT_PATH: /certs/client
+    RUNNER_MODE: ${RUNNER_MODE:-ephemeral}
+    RUNNER_LABELS: ${RUNNER_LABELS:-}
+    RUNNER_GROUP: ${RUNNER_GROUP:-}
+    GITHUB_PAT: ${GITHUB_PAT:-}
+    GH_APP_ID: ${GH_APP_ID:-}
+    GH_APP_INSTALLATION_ID: ${GH_APP_INSTALLATION_ID:-}
+    GH_APP_PRIVATE_KEY_PATH: ${GH_APP_PRIVATE_KEY_PATH:-}
+  volumes:
+    - dind-certs:/certs:ro
+    - runner-toolcache:/opt/hostedtoolcache
+    - runner-pkgcache:/cache
+    - runner-work:/runner-work
+  networks:
+    - runner-net
+
+services:
+  dind:
+    image: docker:29-dind@sha256:788c403e819858c41171119a6fa32ac79431d3ea5b50596a9712a5a7db5a1679
+    privileged: true
+    restart: unless-stopped
+    environment:
+      DOCKER_TLS_CERTDIR: /certs
+    healthcheck:
+      test: ["CMD", "docker", "info"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    volumes:
+      - dind-certs:/certs
+      - dind-storage:/var/lib/docker
+      - runner-work:/runner-work
+    networks:
+      - runner-net
+
+  init-volumes:
+    image: ubuntu:26.04@sha256:2431ef40ba297198424288808116592542a461063c4abe97e2bbe048582b8d49
+    user: "0:0"
+    restart: "no"
+    command:
+      - bash
+      - -c
+      - |
+        set -euo pipefail
+        mkdir -p \
+          /opt/hostedtoolcache \
+          /cache/pnpm-store \
+          /cache/uv \
+          /cache/pip \
+          /cache/go/mod \
+          /cache/go/build \
+          /cache/ansible/collections \
+          /cache/xdg \
+          /runner-work
+        chown -R 1001:1001 /opt/hostedtoolcache /cache /runner-work
+    volumes:
+      - runner-toolcache:/opt/hostedtoolcache
+      - runner-pkgcache:/cache
+      - runner-work:/runner-work
+    networks:
+      - runner-net
+
+  # Optional single-repository runner activated with: docker compose --profile single up -d
+  # For multi-repository setups, use ./scripts/setup-repos.sh instead.
+  runner:
+    <<: *runner-defaults
+    profiles:
+      - single
+    environment:
+      DOCKER_HOST: tcp://dind:2376
+      DOCKER_TLS_VERIFY: "1"
+      DOCKER_CERT_PATH: /certs/client
+      GITHUB_REPO: ${GITHUB_REPO:-}
+      GITHUB_ORG: ${GITHUB_ORG:-}
+      RUNNER_NAME: ${RUNNER_NAME:-docker-runner}
+      RUNNER_MODE: ${RUNNER_MODE:-ephemeral}
+      RUNNER_LABELS: ${RUNNER_LABELS:-}
+      RUNNER_GROUP: ${RUNNER_GROUP:-}
+      RUNNER_WORKDIR: /runner-work/default
+      GITHUB_PAT: ${GITHUB_PAT:-}
+      GH_APP_ID: ${GH_APP_ID:-}
+      GH_APP_INSTALLATION_ID: ${GH_APP_INSTALLATION_ID:-}
+      GH_APP_PRIVATE_KEY_PATH: ${GH_APP_PRIVATE_KEY_PATH:-}
+
+volumes:
+  dind-certs:
+  dind-storage:
+  runner-toolcache:
+  runner-pkgcache:
+  runner-work:
+
+networks:
+  # Dedicated bridge network isolating DinD on an internal Compose network (no published host ports)
+  # while still permitting outbound HTTPS to GitHub and container registries.
+  runner-net:
+    driver: bridge

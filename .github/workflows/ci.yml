@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint & Config Validation
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Validate shell script syntax and ShellCheck
+        run: |
+          set -euo pipefail
+          mapfile -t scripts < <(find scripts hooks -type f -name '*.sh' | sort)
+          for script in "${scripts[@]}"; do
+            bash -n "${script}"
+          done
+          shellcheck "${scripts[@]}"
+
+      - name: Validate Docker Compose configuration
+        run: docker compose config -q
+
+      - name: Validate YAML files
+        run: |
+          if python3 -c "import yaml" 2>/dev/null; then
+            python3 -c '
+          import glob, yaml
+          files = sorted(glob.glob(".github/**/*.yml", recursive=True) + ["docker-compose.yml"])
+          for path in files:
+              with open(path, "r", encoding="utf-8") as fh:
+                  yaml.safe_load(fh)
+          print(f"Validated {len(files)} YAML files.")
+          '
+          else
+            for path in docker-compose.yml $(find .github -name "*.yml" | sort); do
+              yq '.' "${path}" >/dev/null
+            done
+          fi
+
+  build-smoke:
+    name: Build & Smoke Test (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-26.04
+            platform: linux/amd64
+          - runner: ubuntu-26.04-arm
+            platform: linux/arm64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build runner image for ${{ matrix.platform }}
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          push: false
+          load: true
+          tags: github-actions-runner:ci-${{ matrix.runner }}
+          cache-from: type=gha,scope=${{ matrix.platform }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.platform }}
+
+      - name: Smoke-test built container
+        run: |
+          docker run --rm --entrypoint bash "github-actions-runner:ci-${{ matrix.runner }}" -c '
+            set -euo pipefail
+            test "$(id -u)" = "1001"
+            test -x /opt/runner/entrypoint.sh
+            test -x /opt/runner/hooks/job-started.sh
+            test -x /opt/runner/hooks/job-completed.sh
+            git --version
+            jq --version
+            gh --version
+            docker --version
+            /opt/runner/bin/Runner.Listener --version
+          '

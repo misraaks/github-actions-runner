@@ -1,0 +1,28 @@
+name: Feature Request
+description: Suggest an enhancement, cache improvement, or new script capability
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Feature Summary
+      description: Briefly describe the feature or improvement you would like to see.
+    validations:
+      required: true
+
+  - type: textarea
+    id: use-case
+    attributes:
+      label: Motivation / Workflow Use Case
+      description: What problem does this solve, or what CI/CD workflow would this improve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional Context (Optional)
+      description: Include any architecture, security, or Docker Compose constraints.
+    validations:
+      required: false

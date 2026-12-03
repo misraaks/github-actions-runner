@@ -1,0 +1,93 @@
+name: Update GitHub Actions Runner
+
+on:
+  schedule:
+    - cron: '0 8 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  update-runner:
+    name: Check & Bump actions/runner
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Check latest actions/runner release and update Dockerfile
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          CURRENT_VERSION="$(sed -n 's/^ARG RUNNER_VERSION="\([^"]*\)"/\1/p' Dockerfile)"
+          LATEST_TAG="$(curl -fsSL \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            "https://api.github.com/repos/actions/runner/releases/latest" | jq -r '.tag_name')"
+          LATEST_VERSION="${LATEST_TAG#v}"
+
+          if [[ -z "${LATEST_VERSION}" || "${LATEST_VERSION}" == "null" ]]; then
+            echo "Failed to resolve latest actions/runner version." >&2
+            exit 1
+          fi
+
+          if [[ "${CURRENT_VERSION}" == "${LATEST_VERSION}" ]]; then
+            echo "actions/runner is already up to date at ${CURRENT_VERSION}."
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "${TMP_DIR}"' EXIT
+
+          curl -fsSL -o "${TMP_DIR}/x64.tar.gz" \
+            "https://github.com/actions/runner/releases/download/v${LATEST_VERSION}/actions-runner-linux-x64-${LATEST_VERSION}.tar.gz"
+          curl -fsSL -o "${TMP_DIR}/arm64.tar.gz" \
+            "https://github.com/actions/runner/releases/download/v${LATEST_VERSION}/actions-runner-linux-arm64-${LATEST_VERSION}.tar.gz"
+
+          SHA_AMD64="$(sha256sum "${TMP_DIR}/x64.tar.gz" | awk '{print $1}')"
+          SHA_ARM64="$(sha256sum "${TMP_DIR}/arm64.tar.gz" | awk '{print $1}')"
+
+          sed -i -E \
+            -e "s/^ARG RUNNER_VERSION=\"[^\"]*\"/ARG RUNNER_VERSION=\"${LATEST_VERSION}\"/" \
+            -e "s/^ARG RUNNER_SHA256_AMD64=\"[^\"]*\"/ARG RUNNER_SHA256_AMD64=\"${SHA_AMD64}\"/" \
+            -e "s/^ARG RUNNER_SHA256_ARM64=\"[^\"]*\"/ARG RUNNER_SHA256_ARM64=\"${SHA_ARM64}\"/" \
+            Dockerfile
+
+          echo "updated=true" >> "$GITHUB_OUTPUT"
+          echo "version=${LATEST_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "previous=${CURRENT_VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Create Pull Request
+        id: cpr
+        if: steps.check.outputs.updated == 'true'
+        uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          commit-message: "chore(runner): bump actions/runner to v${{ steps.check.outputs.version }}"
+          title: "chore(runner): bump actions/runner from v${{ steps.check.outputs.previous }} to v${{ steps.check.outputs.version }}"
+          body: |
+            Automated update of `actions/runner` in `Dockerfile`:
+
+            - **Previous version:** `v${{ steps.check.outputs.previous }}`
+            - **New version:** `v${{ steps.check.outputs.version }}`
+            - **Checksums:** verified directly from the official `actions/runner` release assets for `linux-x64` and `linux-arm64`.
+          branch: chore/bump-actions-runner
+          delete-branch: true
+          labels: |
+            dependencies
+
+      - name: Enable squash auto-merge
+        if: steps.check.outputs.updated == 'true' && steps.cpr.outputs.pull-request-url != ''
+        env:
+          PR_URL: ${{ steps.cpr.outputs.pull-request-url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh pr merge --auto --squash "$PR_URL"

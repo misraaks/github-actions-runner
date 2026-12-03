@@ -1,0 +1,13 @@
+.git
+.github
+.env
+.env.*
+docker-compose.yml
+docker-compose.repos.yml
+*.pem
+*.key
+secrets/
+README.md
+LICENSE
+scripts/setup-repos.sh
+scripts/toggle-runner.sh

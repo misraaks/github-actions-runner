@@ -1,0 +1,17 @@
+# Local environment & generated compose overrides
+.env
+.env.*
+!.env.example
+docker-compose.repos.yml
+
+# Private keys & secrets
+*.pem
+*.key
+secrets/
+
+# Local caches / temporary files
+.digests/
+*.log
+*.tmp
+.DS_Store
+Thumbs.db

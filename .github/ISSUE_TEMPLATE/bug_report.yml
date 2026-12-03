@@ -1,0 +1,80 @@
+name: Bug Report
+description: Report a bug in the runner image, DinD setup, or management scripts
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **Privacy Warning:** Never paste real GitHub PATs, registration tokens, GitHub App private keys, or internal hostnames/private repository names into a public GitHub issue.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue clearly, including expected vs. actual behavior.
+    validations:
+      required: true
+
+  - type: input
+    id: runner-version
+    attributes:
+      label: Image Tag / Runner Version
+      placeholder: "e.g. latest / v2.338.2"
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Host OS, Architecture & Docker Version
+      placeholder: "e.g. Ubuntu 24.04 (arm64), Docker 28.x, Docker Compose v2.x"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Runner Mode
+      options:
+        - ephemeral
+        - persistent
+    validations:
+      required: true
+
+  - type: dropdown
+    id: auth
+    attributes:
+      label: Authentication Method
+      options:
+        - GitHub App (GH_APP_*)
+        - GitHub PAT (GITHUB_PAT)
+        - One-shot Registration Token (gh CLI)
+    validations:
+      required: true
+
+  - type: textarea
+    id: config
+    attributes:
+      label: Sanitized .env / Compose Override
+      description: Paste your configuration with all tokens, keys, and private repo names redacted.
+      render: yaml
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Container Logs
+      description: Paste sanitized output from `docker compose logs`.
+      render: text
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: redacted
+    attributes:
+      label: Sensitive Data Check
+      options:
+        - label: I have redacted all tokens, private keys, and sensitive repository/host details.
+          required: true
