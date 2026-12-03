@@ -34,6 +34,31 @@ jobs:
       - name: Validate Docker Compose configuration
         run: docker compose config -q
 
+      - name: Validate generated multi-repo Compose configuration
+        run: |
+          set -euo pipefail
+          ./scripts/setup-repos.sh --env-file .env.example sync
+          rm -f docker-compose.repos.yml
+
+      - name: Validate PowerShell script syntax
+        run: |
+          if command -v pwsh >/dev/null 2>&1; then
+            pwsh -NoProfile -Command '
+              $ErrorActionPreference = "Stop"
+              Get-ChildItem scripts -Filter *.ps1 | ForEach-Object {
+                $tokens = $null
+                $errors = $null
+                [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors)
+                if ($errors.Count -gt 0) {
+                  $errors | ForEach-Object { Write-Error $_.ToString() }
+                  exit 1
+                }
+              }
+            '
+          else
+            echo "pwsh not installed on runner; skipping PowerShell syntax check."
+          fi
+
       - name: Validate YAML files
         run: |
           if python3 -c "import yaml" 2>/dev/null; then

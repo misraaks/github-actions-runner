@@ -16,44 +16,53 @@ A hardened, multi-architecture (`linux/amd64` and `linux/arm64`) self-hosted Git
 
 ## Prerequisites
 
-- Docker Engine & Docker Compose v2
-- GitHub CLI (`gh`) and `jq` on the host if using `setup-repos.sh register` or `toggle-runner.sh`
+- Docker Engine & Docker Compose v2 (or Docker Desktop on Windows/macOS)
+- GitHub CLI (`gh`) on the host if using `setup-repos` `register`/`deregister` or `toggle-runner`
+- Linux/macOS/Git Bash (`bash`) or Windows PowerShell 5.1+ / PowerShell 7+ (`pwsh`)
 
 ## Quick Start (Multi-Repository)
 
 1. Copy the example environment file and configure your repositories and credentials:
 
-   ```bash
-   cp .env.example .env
-   ```
+   - **Linux / macOS / Git Bash**:
+
+     ```bash
+     cp .env.example .env
+     ```
+
+   - **Windows (PowerShell)**:
+
+     ```powershell
+     Copy-Item .env.example .env
+     ```
 
 2. Edit `.env` and set `REPOS` (for example `REPOS="your-org/service-api your-org/web-frontend"`), `RUNNER_MODE`, and your authentication settings (or `RUNNER_BUILD_LOCAL=true` to build locally).
 
 3. Generate and validate `docker-compose.repos.yml`:
 
-   ```bash
-   ./scripts/setup-repos.sh sync
-   ```
+   - **Linux / macOS / Git Bash**: `./scripts/setup-repos.sh sync`
+   - **Windows (PowerShell)**: `.\scripts\setup-repos.ps1 sync`
 
 4. Start the stack:
 
    - **Ephemeral mode (`RUNNER_MODE=ephemeral`)**:
 
      ```bash
-     ./scripts/setup-repos.sh up
+     ./scripts/setup-repos.sh up          # Linux / macOS / Git Bash
+     .\scripts\setup-repos.ps1 up         # Windows (PowerShell)
      ```
 
    - **Persistent mode (`RUNNER_MODE=persistent`)** using local `gh` CLI (no PAT stored in runner containers):
 
      ```bash
-     ./scripts/setup-repos.sh register
-     ./scripts/setup-repos.sh up
+     ./scripts/setup-repos.sh register    # or: .\scripts\setup-repos.ps1 register
+     ./scripts/setup-repos.sh up          # or: .\scripts\setup-repos.ps1 up
      ```
 
 5. Check runner and container status:
 
    ```bash
-   ./scripts/setup-repos.sh status
+   ./scripts/setup-repos.sh status        # or: .\scripts\setup-repos.ps1 status
    ```
 
 ## Authentication Options
@@ -66,7 +75,9 @@ A hardened, multi-architecture (`linux/amd64` and `linux/arm64`) self-hosted Git
 
 ## Management Scripts
 
-### `scripts/setup-repos.sh`
+Native Bash (`*.sh`) and Windows PowerShell (`*.ps1`) scripts are provided with identical commands and flags.
+
+### `scripts/setup-repos.sh` / `scripts/setup-repos.ps1`
 
 Manages per-repository Compose service generation and lifecycle from `.env`:
 
@@ -79,7 +90,9 @@ Manages per-repository Compose service generation and lifecycle from `.env`:
 ./scripts/setup-repos.sh status      # Show Compose containers and GitHub runner status
 ```
 
-### `scripts/toggle-runner.sh`
+On Windows PowerShell, invoke `.\scripts\setup-repos.ps1 <command>` (supports `--env-file PATH` / `-EnvFile PATH`).
+
+### `scripts/toggle-runner.sh` / `scripts/toggle-runner.ps1`
 
 Toggles a repository Actions variable (`USE_SELF_HOSTED_RUNNER`) across all configured repositories via `gh`, allowing workflows to switch seamlessly between self-hosted and GitHub-hosted runners:
 
@@ -89,10 +102,13 @@ Toggles a repository Actions variable (`USE_SELF_HOSTED_RUNNER`) across all conf
 ./scripts/toggle-runner.sh status   # Show variable state and online runner counts
 ```
 
+On Windows PowerShell, invoke `.\scripts\toggle-runner.ps1 <on|off|status>`.
+
 You can also target specific repositories directly on the command line:
 
 ```bash
 ./scripts/toggle-runner.sh on your-org/service-api
+.\scripts\toggle-runner.ps1 on your-org/service-api
 ```
 
 In your repository workflows, use a conditional `runs-on` expression:

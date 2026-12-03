@@ -128,7 +128,7 @@ resolve_target_url() {
 
 wait_for_dind() {
     local attempts=60
-    local i
+    local i last_err=""
     if [[ -z "${DOCKER_HOST:-}" ]]; then
         return 0
     fi
@@ -136,11 +136,13 @@ wait_for_dind() {
     log "Waiting for Docker daemon at ${DOCKER_HOST}..."
     for ((i = 1; i <= attempts; i++)); do
         if [[ "${DOCKER_TLS_VERIFY:-0}" == "1" && -n "${DOCKER_CERT_PATH:-}" ]]; then
-            if [[ -f "${DOCKER_CERT_PATH}/ca.pem" ]] && docker info >/dev/null 2>&1; then
-                log "Docker daemon is ready."
-                return 0
+            if [[ -s "${DOCKER_CERT_PATH}/ca.pem" && -s "${DOCKER_CERT_PATH}/cert.pem" && -s "${DOCKER_CERT_PATH}/key.pem" ]]; then
+                if last_err="$(docker info 2>&1 >/dev/null)"; then
+                    log "Docker daemon is ready."
+                    return 0
+                fi
             fi
-        elif docker info >/dev/null 2>&1; then
+        elif last_err="$(docker info 2>&1 >/dev/null)"; then
             log "Docker daemon is ready."
             return 0
         fi
@@ -148,6 +150,9 @@ wait_for_dind() {
     done
 
     err "Timed out waiting for Docker daemon at ${DOCKER_HOST}."
+    if [[ -n "${last_err}" ]]; then
+        err "Last Docker client error: ${last_err}"
+    fi
     return 1
 }
 
@@ -210,28 +215,36 @@ run_ephemeral() {
         local sig="$1"
         log "Received ${sig}; shutting down ephemeral runner..."
         if [[ "${runner_pid}" -gt 0 ]] && kill -0 "${runner_pid}" 2>/dev/null; then
-            kill "-${sig}" "${runner_pid}" 2>/dev/null || true
+            kill -s "${sig}" -- "-${runner_pid}" 2>/dev/null || kill -s "${sig}" "${runner_pid}" 2>/dev/null || true
             wait "${runner_pid}" 2>/dev/null || true
         fi
         if [[ -f "${RUNNER_DIR}/.runner" ]]; then
             local remove_token=""
-            if remove_token="$(fetch_runner_token "remove-token" 2>/dev/null)"; then
-                "${RUNNER_DIR}/config.sh" remove --token "${remove_token}" >/dev/null 2>&1 || true
+            if remove_token="$(fetch_runner_token "remove-token")"; then
+                log "Removing ephemeral runner registration..."
+                if ! "${RUNNER_DIR}/config.sh" remove --token "${remove_token}"; then
+                    err "Failed to remove ephemeral runner registration."
+                fi
+            else
+                err "Failed to fetch remove-token during ephemeral shutdown."
             fi
         fi
         exit 0
     }
 
-    trap 'cleanup_ephemeral SIGTERM' TERM
-    trap 'cleanup_ephemeral SIGINT' INT
+    trap 'cleanup_ephemeral TERM' TERM
+    trap 'cleanup_ephemeral INT' INT
 
+    rm -f "${RUNNER_DIR}/.runner" "${RUNNER_DIR}/.credentials" "${RUNNER_DIR}/.credentials_rsaparams"
     reg_token="$(fetch_runner_token "registration-token")"
     configure_runner "${target_url}" "${reg_token}"
     unset reg_token REGISTRATION_TOKEN
 
     log "Starting ephemeral runner '${RUNNER_NAME}' for ${target_url}..."
+    set -m
     "${RUNNER_DIR}/run.sh" &
     runner_pid=$!
+    set +m
     wait "${runner_pid}"
 }
 
@@ -246,6 +259,8 @@ run_persistent() {
         link_persistent_config
     else
         log "Registering persistent runner '${RUNNER_NAME}' for ${target_url}..."
+        rm -f "${RUNNER_DIR}/.runner" "${RUNNER_DIR}/.credentials" "${RUNNER_DIR}/.credentials_rsaparams"
+        rm -f "${RUNNER_CONFIG_DIR}/.runner" "${RUNNER_CONFIG_DIR}/.credentials" "${RUNNER_CONFIG_DIR}/.credentials_rsaparams"
         reg_token="$(fetch_runner_token "registration-token")"
         configure_runner "${target_url}" "${reg_token}"
         unset reg_token REGISTRATION_TOKEN

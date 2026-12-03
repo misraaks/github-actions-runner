@@ -1,9 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if command -v cygpath >/dev/null 2>&1; then
+    export MSYS_NO_PATHCONV=1
+    export MSYS2_ARG_CONV_EXCL="*"
+fi
+
+normalize_host_path() {
+    local p="$1"
+    if command -v cygpath >/dev/null 2>&1; then
+        cygpath -m "${p}"
+    else
+        printf '%s' "${p}"
+    fi
+}
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-ENV_FILE="${ENV_FILE:-${REPO_ROOT}/.env}"
+REPO_ROOT="$(normalize_host_path "$(cd "${SCRIPT_DIR}/.." && pwd)")"
+ENV_FILE="$(normalize_host_path "${ENV_FILE:-${REPO_ROOT}/.env}")"
 VAR_NAME="USE_SELF_HOSTED_RUNNER"
 
 usage() {
@@ -70,7 +84,7 @@ require_gh_auth() {
 
 main() {
     local cmd=""
-    local arg repo current_val runners_json total online
+    local arg repo current_val counts total online
 
     TARGET_REPOS=()
 
@@ -84,6 +98,7 @@ main() {
                     err "--env-file requires a path argument."
                     exit 1
                 fi
+                ENV_FILE="$(normalize_host_path "${ENV_FILE}")"
                 ;;
             -h|--help)
                 usage
@@ -157,10 +172,13 @@ main() {
             printf '%-35s %-25s %-14s\n' "----------" "------------------------" "--------------"
             for repo in "${TARGET_REPOS[@]}"; do
                 current_val="$(gh variable get "${VAR_NAME}" --repo "${repo}" 2>/dev/null || echo "unset")"
-                runners_json="$(gh api "repos/${repo}/actions/runners" 2>/dev/null || echo '{"total_count":0,"runners":[]}')"
-                total="$(printf '%s' "${runners_json}" | jq -r '.total_count // (.runners | length)')"
-                online="$(printf '%s' "${runners_json}" | jq -r '[.runners[] | select(.status == "online")] | length')"
-                printf '%-35s %-25s %s/%s\n' "${repo}" "${current_val}" "${online}" "${total}"
+                current_val="${current_val%$'\r'}"
+                counts="$(gh api "repos/${repo}/actions/runners" \
+                    --jq "[([.runners[]? | select(.status == \"online\")] | length), (.total_count // (.runners | length))] | @tsv" \
+                    2>/dev/null || printf '0\t0')"
+                counts="${counts%$'\r'}"
+                IFS=$'\t' read -r online total <<< "${counts}"
+                printf '%-35s %-25s %s/%s\n' "${repo}" "${current_val}" "${online:-0}" "${total:-0}"
             done
             ;;
     esac
