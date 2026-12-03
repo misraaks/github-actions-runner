@@ -9,7 +9,7 @@ ARG TARGETARCH
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Install base tooling, official Docker CLI/Buildx/Compose, and GitHub CLI
+# Install base tooling, official Docker CLI/Buildx/Compose, GitHub CLI, and mise
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
@@ -18,6 +18,7 @@ RUN set -eux; \
         curl \
         git \
         jq \
+        libatomic1 \
         openssh-client \
         openssl \
         tar \
@@ -37,30 +38,38 @@ RUN set -eux; \
     chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg; \
     echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
         > /etc/apt/sources.list.d/github-cli.list; \
+    curl -fsSL https://mise.jdx.dev/gpg-key.pub -o /etc/apt/keyrings/mise-archive-keyring.asc; \
+    chmod a+r /etc/apt/keyrings/mise-archive-keyring.asc; \
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/mise-archive-keyring.asc] https://mise.jdx.dev/deb stable main" \
+        > /etc/apt/sources.list.d/mise.list; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
         docker-ce-cli \
         docker-buildx-plugin \
         docker-compose-plugin \
-        gh; \
+        gh \
+        mise; \
     rm -rf /var/lib/apt/lists/*
 
-# Create non-root runner user with UID/GID 1001 to avoid Ubuntu 26.04 default UID 1000 collision
+# Create non-root runner user with unallocated high UID/GID 10001 to avoid host user collisions (e.g. 1000, 1001)
 RUN set -eux; \
-    groupadd --gid 1001 runner; \
-    useradd --uid 1001 --gid 1001 --create-home --shell /bin/bash runner; \
+    groupadd --gid 10001 runner; \
+    useradd --uid 10001 --gid 10001 --create-home --shell /bin/bash runner; \
     mkdir -p \
         /opt/runner/config \
         /opt/runner/hooks \
         /opt/hostedtoolcache \
-        /cache/pnpm-store \
+        /opt/mise/config \
+        /opt/mise/data \
+        /opt/mise/state \
+        /cache/mise \
         /cache/uv \
         /cache/pip \
         /cache/go/mod \
         /cache/go/build \
         /cache/ansible/collections \
         /cache/xdg \
-        /runner-work
+        /runner-work/.pnpm-store
 
 # Download, verify, and install GitHub Actions runner + runtime dependencies
 RUN set -eux; \
@@ -96,12 +105,19 @@ RUN set -eux; \
             zlib1g; \
     fi; \
     rm -rf /var/lib/apt/lists/*; \
-    chown -R 1001:1001 /opt/runner /opt/hostedtoolcache /cache /runner-work
+    chown -R 10001:10001 /opt/runner /opt/hostedtoolcache /opt/mise /cache /runner-work
 
 ENV AGENT_TOOLSDIRECTORY=/opt/hostedtoolcache \
     RUNNER_TOOL_CACHE=/opt/hostedtoolcache \
-    PNPM_STORE_DIR=/cache/pnpm-store \
-    npm_config_store_dir=/cache/pnpm-store \
+    MISE_DATA_DIR=/opt/mise/data \
+    MISE_CONFIG_DIR=/opt/mise/config \
+    MISE_GLOBAL_CONFIG_FILE=/opt/mise/config/config.toml \
+    MISE_STATE_DIR=/opt/mise/state \
+    MISE_CACHE_DIR=/cache/mise \
+    MISE_YES=1 \
+    MISE_NOT_FOUND_AUTO_INSTALL=false \
+    PNPM_STORE_DIR=/runner-work/.pnpm-store \
+    npm_config_store_dir=/runner-work/.pnpm-store \
     UV_CACHE_DIR=/cache/uv \
     PIP_CACHE_DIR=/cache/pip \
     GOMODCACHE=/cache/go/mod \
@@ -112,6 +128,7 @@ ENV AGENT_TOOLSDIRECTORY=/opt/hostedtoolcache \
     ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/opt/runner/hooks/job-completed.sh
 
 COPY --chmod=0755 scripts/entrypoint.sh /opt/runner/entrypoint.sh
+COPY --chmod=0755 scripts/init-tools.sh /opt/runner/init-tools.sh
 COPY --chmod=0755 hooks/ /opt/runner/hooks/
 
 USER runner

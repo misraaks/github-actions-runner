@@ -36,7 +36,7 @@ base64url_encode() {
 mint_github_app_token() {
     local now iat exp header payload unsigned signature jwt resp token
     if [[ ! -r "${GH_APP_PRIVATE_KEY_PATH}" ]]; then
-        err "GitHub App private key not readable at ${GH_APP_PRIVATE_KEY_PATH}"
+        err "GitHub App private key not readable at ${GH_APP_PRIVATE_KEY_PATH} (running as uid=$(id -u) gid=$(id -g))"
         return 1
     fi
 
@@ -256,6 +256,7 @@ run_persistent() {
 
     if [[ -f "${RUNNER_CONFIG_DIR}/.runner" && -f "${RUNNER_CONFIG_DIR}/.credentials" ]]; then
         log "Reusing persisted runner registration from ${RUNNER_CONFIG_DIR}."
+        rm -f "${RUNNER_DIR}/.path" "${RUNNER_DIR}/.env"
         link_persistent_config
     else
         log "Registering persistent runner '${RUNNER_NAME}' for ${target_url}..."
@@ -276,9 +277,17 @@ run_persistent() {
     exec "${RUNNER_DIR}/run.sh"
 }
 
+load_mise_env() {
+    if [[ -r /opt/mise/env.sh ]]; then
+        # shellcheck disable=SC1091
+        source /opt/mise/env.sh
+    fi
+}
+
 main() {
     local target_url
     mkdir -p "${RUNNER_WORKDIR}"
+    load_mise_env
     cd "${RUNNER_DIR}"
 
     target_url="$(resolve_target_url)"

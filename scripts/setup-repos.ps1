@@ -13,7 +13,7 @@ Usage: .\scripts\setup-repos.ps1 [--env-file PATH] <command>
 
 Commands:
   sync        Generate docker-compose.repos.yml from .env and validate Compose config
-  up          Sync and start DinD, init-volumes, and all configured repo runners
+  up          Sync and start DinD, init-volumes, init-tools, and all configured repo runners
   down        Stop and remove all Compose services
   register    Register persistent runners via local gh CLI (idempotent)
   deregister  Remove runner registrations via gh CLI and stop services
@@ -159,7 +159,7 @@ function Write-ReposComposeFile {
         $lines.Add('    context: .')
     }
     $lines.Add('  restart: unless-stopped')
-    $lines.Add('  user: "1001:1001"')
+    $lines.Add('  user: "10001:10001"')
     $lines.Add('  stop_grace_period: 30s')
     $lines.Add('  security_opt:')
     $lines.Add('    - no-new-privileges:true')
@@ -170,15 +170,34 @@ function Write-ReposComposeFile {
     $lines.Add('      condition: service_healthy')
     $lines.Add('    init-volumes:')
     $lines.Add('      condition: service_completed_successfully')
+    $lines.Add('    init-tools:')
+    $lines.Add('      condition: service_completed_successfully')
     $lines.Add('  volumes:')
     $lines.Add('    - dind-certs:/certs:ro')
     $lines.Add('    - runner-toolcache:/opt/hostedtoolcache')
+    $lines.Add('    - runner-mise:/opt/mise')
     $lines.Add('    - runner-pkgcache:/cache')
     $lines.Add('    - runner-work:/runner-work')
     $lines.Add('  networks:')
     $lines.Add('    - runner-net')
     $lines.Add('')
     $lines.Add('services:')
+
+    if ($runnerMode -eq 'persistent') {
+        $lines.Add('  init-volumes:')
+        $lines.Add('    volumes:')
+        foreach ($repo in $Repos) {
+            $slug = ConvertTo-RepoSlug -Repo $repo
+            $lines.Add("      - runner-config-${slug}:/runner-configs/${slug}")
+        }
+    }
+
+    if ($buildLocal -eq 'true') {
+        $lines.Add('  init-tools:')
+        $lines.Add("    image: $imageExpr")
+        $lines.Add('    build:')
+        $lines.Add('      context: .')
+    }
 
     foreach ($repo in $Repos) {
         $slug = ConvertTo-RepoSlug -Repo $repo
@@ -196,6 +215,7 @@ function Write-ReposComposeFile {
         $lines.Add("      RUNNER_MODE: `"$runnerMode`"")
         $lines.Add('      RUNNER_LABELS: "${RUNNER_LABELS:-}"')
         $lines.Add('      RUNNER_GROUP: "${RUNNER_GROUP:-}"')
+        $lines.Add('      RUNNER_TOOLS: "${RUNNER_TOOLS-node@24}"')
         $lines.Add("      RUNNER_WORKDIR: `"/runner-work/$slug`"")
         $lines.Add('      RUNNER_CONFIG_DIR: "/opt/runner/config"')
 
@@ -210,6 +230,7 @@ function Write-ReposComposeFile {
             $lines.Add('    volumes:')
             $lines.Add('      - dind-certs:/certs:ro')
             $lines.Add('      - runner-toolcache:/opt/hostedtoolcache')
+            $lines.Add('      - runner-mise:/opt/mise')
             $lines.Add('      - runner-pkgcache:/cache')
             $lines.Add('      - runner-work:/runner-work')
             if ($runnerMode -eq 'persistent') {
@@ -320,6 +341,11 @@ function Invoke-Register {
         if ($LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE
         }
+    }
+
+    Invoke-Compose -CommandArgs @('run', '--rm', '--no-deps', 'init-volumes')
+    if ($LASTEXITCODE -ne 0) {
+        exit $LASTEXITCODE
     }
 
     foreach ($repo in $Repos) {
