@@ -3,6 +3,16 @@ name: Publish Multi-Arch Image
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**.md'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/PULL_REQUEST_TEMPLATE.md'
+      - '.github/SECURITY.md'
+      - '.github/dependabot.yml'
+      - '.github/workflows/ci.yml'
+      - '.github/workflows/dependabot-automerge.yml'
+      - '.github/workflows/update-runner.yml'
+      - '.github/workflows/publish-on-merge.yml'
   workflow_dispatch:
 
 permissions:
@@ -71,11 +81,12 @@ jobs:
           mkdir -p .digests
           printf '%s\n' "${{ steps.build.outputs.digest }}" > ".digests/${{ matrix.arch_slug }}.txt"
 
-      - name: Cache digest for manifest merge
-        uses: actions/cache@v6
+      - name: Upload digest artifact for manifest merge
+        uses: actions/upload-artifact@v7
         with:
+          name: digest-${{ matrix.arch_slug }}
           path: .digests/${{ matrix.arch_slug }}.txt
-          key: publish-digest-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.arch_slug }}
+          retention-days: 1
 
   merge:
     name: Merge Multi-Arch GHCR Manifest
@@ -87,17 +98,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Restore amd64 digest
-        uses: actions/cache@v6
+      - name: Download amd64 digest
+        uses: actions/download-artifact@v8
         with:
-          path: .digests/amd64.txt
-          key: publish-digest-${{ github.run_id }}-${{ github.run_attempt }}-amd64
+          name: digest-amd64
+          path: .digests
 
-      - name: Restore arm64 digest
-        uses: actions/cache@v6
+      - name: Download arm64 digest
+        uses: actions/download-artifact@v8
         with:
-          path: .digests/arm64.txt
-          key: publish-digest-${{ github.run_id }}-${{ github.run_attempt }}-arm64
+          name: digest-arm64
+          path: .digests
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
