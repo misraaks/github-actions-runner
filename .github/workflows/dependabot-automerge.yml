@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   automerge:
-    name: Enable Auto-Merge (Minor/Patch)
+    name: Enable Auto-Merge (Minor/Patch & Docker)
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     if: github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]'
@@ -26,11 +26,60 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Enable squash auto-merge for minor/patch updates
-        if: >-
-          steps.metadata.outputs.update-type == 'version-update:semver-patch' ||
-          steps.metadata.outputs.update-type == 'version-update:semver-minor'
+      - name: Evaluate eligibility and enable squash auto-merge
         env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh pr merge --auto --squash "$PR_URL"
+          ECOSYSTEM: ${{ steps.metadata.outputs.package-ecosystem }}
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+          PREV_VER: ${{ steps.metadata.outputs.previous-version }}
+          NEW_VER: ${{ steps.metadata.outputs.new-version }}
+        run: |
+          set -euo pipefail
+          if [ "${ECOSYSTEM}" = "github-actions" ]; then
+            echo "Skipping github-actions PR (GITHUB_TOKEN cannot merge workflow file edits)."
+            exit 0
+          fi
+
+          CHANGED_FILES=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" --jq '.[].filename')
+          if echo "${CHANGED_FILES}" | grep -Eq '^\.github/workflows/'; then
+            echo "Skipping PR touching .github/workflows/ (GITHUB_TOKEN lacks workflows scope)."
+            exit 0
+          fi
+
+          ELIGIBLE=$(python3 - <<'PYEOF'
+          import os
+          import re
+
+          eco = os.environ.get("ECOSYSTEM", "").strip()
+          utype = os.environ.get("UPDATE_TYPE", "").strip()
+          prev_v = os.environ.get("PREV_VER", "").strip()
+          new_v = os.environ.get("NEW_VER", "").strip()
+
+          if utype in ("version-update:semver-patch", "version-update:semver-minor"):
+              print("true")
+              raise SystemExit(0)
+
+          if eco in ("docker", "docker_compose"):
+              if not utype or utype == "null":
+                  print("true")
+                  raise SystemExit(0)
+              if re.fullmatch(r"(sha256:)?[0-9a-f]{12,64}", prev_v, re.I):
+                  print("true")
+                  raise SystemExit(0)
+              pm = re.match(r"^v?(\d+)", prev_v)
+              nm = re.match(r"^v?(\d+)", new_v)
+              if pm and nm and pm.group(1) == nm.group(1):
+                  print("true")
+                  raise SystemExit(0)
+
+          print("false")
+          PYEOF
+          )
+
+          if [ "${ELIGIBLE}" = "true" ]; then
+            gh pr merge --auto --squash "$PR_URL"
+          else
+            echo "Skipping auto-merge for ecosystem=${ECOSYSTEM}, update-type=${UPDATE_TYPE}, ${PREV_VER} -> ${NEW_VER}."
+          fi
