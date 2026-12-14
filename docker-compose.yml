@@ -37,7 +37,7 @@ x-runner-defaults: &runner-defaults
 
 services:
   dind:
-    image: docker:29-dind@sha256:788c403e819858c41171119a6fa32ac79431d3ea5b50596a9712a5a7db5a1679
+    image: docker:29-dind@sha256:ff6bd2b68a433ad63bb88db1db2087d0e6d1a5a913b3ca42dfe3cb3bd6475881
     hostname: dind
     privileged: true
     restart: unless-stopped
@@ -68,7 +68,7 @@ services:
       - runner-net
 
   init-volumes:
-    image: ubuntu:26.04@sha256:2431ef40ba297198424288808116592542a461063c4abe97e2bbe048582b8d49
+    image: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
     user: "0:0"
     restart: "no"
     command:
