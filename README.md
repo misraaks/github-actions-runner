@@ -4,13 +4,13 @@ A hardened, multi-architecture (`linux/amd64` and `linux/arm64`) self-hosted Git
 
 ## Features
 
-- **Hardened Non-Root Execution**: Runners execute as UID/GID `10001` (`runner`) with `no-new-privileges:true` and `cap_drop: [ALL]`, avoiding collisions with common host UIDs (`1000`, `1001`).
+- **Hardened Non-Root Execution**: Runners execute as UID/GID `10001` (`runner`) with `no-new-privileges:true`, `cap_drop: [ALL]`, and configurable `mem_limit` / `pids_limit` guardrails, avoiding collisions with common host UIDs (`1000`, `1001`).
 - **Dynamic Runtime Provisioning (`mise` + `init-tools`)**: Keeps the GHCR image slim while provisioning `.env`-configured runtimes (`RUNNER_TOOLS`, defaulting to `node@24`) into a shared persistent `runner-mise` volume before runners start.
-- **Isolated Docker-in-Docker (DinD)**: Jobs run Docker builds and containers against an isolated `docker:29-dind` sidecar over TLS (`DOCKER_TLS_VERIFY=1`) instead of mounting the host Docker socket.
+- **Isolated Docker-in-Docker (DinD)**: Jobs run Docker builds and containers against an isolated `docker:29-dind` sidecar over TLS (`DOCKER_TLS_VERIFY=1`) instead of mounting the host Docker socket, with configurable memory/PID limits and an optional `docker:29-dind-rootless` Compose override.
 - **Ephemeral & Persistent Modes**:
   - `ephemeral` (default): Registers for a single job, exits cleanly, and restarts via Docker Compose for a fresh environment on every run.
   - `persistent`: Stores `.runner` and `.credentials` in per-repository named volumes (`RUNNER_CONFIG_DIR`) so containers can restart without storing a long-lived PAT.
-- **Flexible Authentication**: Supports a GitHub App (`GH_APP_*` with `openssl` RS256 JWT minting), a fine-grained GitHub PAT (`GITHUB_PAT`), or one-shot `REGISTRATION_TOKEN` registration via local `gh` CLI.
+- **Recommended GitHub App Authentication**: Prefers short-lived GitHub App installation tokens (`GH_APP_*` with `openssl` RS256 JWT minting) paired with `RUNNER_MODE=ephemeral`, with fine-grained `GITHUB_PAT` or one-shot `REGISTRATION_TOKEN` registration via local `gh` CLI as fallbacks.
 - **Persistent Shared Caches**: Pre-configured named volumes for `AGENT_TOOLSDIRECTORY` / `RUNNER_TOOL_CACHE` (`/opt/hostedtoolcache`), `mise` runtimes (`/opt/mise`), package caches (`/cache` for mise downloads, uv, pip, Go, Ansible, and XDG), and same-mount `pnpm` hardlink store (`/runner-work/.pnpm-store`).
 - **Automatic Workspace Cleanup**: Job hooks (`hooks/job-started.sh`, `hooks/job-completed.sh`) prepare cache directories before each job and clean `$GITHUB_WORKSPACE` after completion while keeping shared caches intact.
 - **Automated CI/CD & Maintenance**: Multi-arch GHCR builds (`ubuntu-26.04` and `ubuntu-26.04-arm`), daily `actions/runner` version-bump PRs, and weekly Dependabot updates.
@@ -68,11 +68,37 @@ A hardened, multi-architecture (`linux/amd64` and `linux/arm64`) self-hosted Git
 
 ## Authentication Options
 
+> **Recommended default**: Use a **GitHub App** (`GH_APP_*`) with **`RUNNER_MODE=ephemeral`**. Unlike personal access tokens, GitHub App installation tokens expire after 1 hour, are minted on demand per registration/removal, are not tied to an individual user account, and can be scoped to specific repositories. When both `GH_APP_*` and `GITHUB_PAT` are configured, `scripts/entrypoint.sh` prefers GitHub App authentication.
+
 | Method | Required Variables | Best For |
 | :--- | :--- | :--- |
-| **GitHub App** | `GH_APP_ID`, `GH_APP_INSTALLATION_ID`, `GH_APP_PRIVATE_KEY_PATH` (and optional `GH_APP_PRIVATE_KEY_HOST_PATH`) | Ephemeral fleets with short-lived installation tokens |
-| **Personal Access Token** | `GITHUB_PAT` (fine-grained token with **Administration: Read and write** on target repos) | Quick ephemeral setup |
+| **GitHub App (Recommended)** | `GH_APP_ID`, `GH_APP_INSTALLATION_ID`, `GH_APP_PRIVATE_KEY_PATH` (plus `GH_APP_PRIVATE_KEY_HOST_PATH` for multi-repo) | Production and shared ephemeral fleets with short-lived, least-privilege installation tokens |
+| **Fine-grained PAT (Fallback)** | `GITHUB_PAT` (fine-grained token with **Administration: Read and write** on target repos) | Quick local testing or temporary ephemeral setup |
 | **One-shot Registration (`gh` CLI)** | Authenticated `gh` CLI on host + `RUNNER_MODE=persistent` | Persistent runners with zero credentials in container env |
+
+### Minimal GitHub App Permissions
+
+Create a dedicated GitHub App with **no webhooks** and only the permission matching your runner scope:
+
+| Runner Scope | Required GitHub App Permission | Notes |
+| :--- | :--- | :--- |
+| **Repository runners** (`REPOS` / `GITHUB_REPO`) | **Repository permissions -> Administration: Read and write** | GitHub automatically grants **Metadata: Read-only**; install the App only on the target repositories |
+| **Organization runners** (`GITHUB_ORG`) | **Organization permissions -> Self-hosted runners: Read and write** | No repository permissions required for org-level registration |
+
+### Mounting the GitHub App Private Key (`.pem`)
+
+1. Ensure the `.pem` file on the host is readable by container UID/GID `10001`:
+
+   ```bash
+   sudo chown 10001:10001 /path/to/github-app.pem
+   sudo chmod 0400 /path/to/github-app.pem
+   ```
+
+   *(Alternatively, `sudo chgrp 10001 /path/to/github-app.pem && sudo chmod 0440 /path/to/github-app.pem`.)*
+
+2. Configure mounting based on your deployment mode:
+   - **Multi-repository (`setup-repos.sh` / `setup-repos.ps1`)**: Set `GH_APP_ID`, `GH_APP_INSTALLATION_ID`, `GH_APP_PRIVATE_KEY_PATH=/run/secrets/github-app.pem`, and `GH_APP_PRIVATE_KEY_HOST_PATH=/path/to/github-app.pem` in `.env` with `RUNNER_MODE=ephemeral`. `setup-repos` automatically mounts the host `.pem` read-only into every generated runner container.
+   - **Single-repository (`--profile single`)**: Mount the `.pem` read-only at `/run/secrets/github-app.pem` via a local Compose override (for example `docker-compose.override.yml` using `volumes:` or Compose `secrets:`) so the key is never committed to git.
 
 ## Management Scripts
 
@@ -152,12 +178,48 @@ Instead of baking heavy language toolchains into the GHCR image, `mise` is insta
 - `init-volumes` automatically detects files with non-`10001` ownership across `runner-toolcache`, `runner-mise`, `runner-pkgcache`, `runner-work`, and (when generated in `persistent` mode) all per-repo `runner-config-*` volumes, and runs `chown -h 10001:10001` before `init-tools` or runner containers start.
 - **Host-mounted GitHub App `.pem` key**: If you mount `GH_APP_PRIVATE_KEY_HOST_PATH` read-only from the host, update its host permissions so UID/GID `10001` inside the container can read it (for example, `sudo chown 10001:10001 /path/to/github-app.pem && sudo chmod 0400 /path/to/github-app.pem`, or `sudo chgrp 10001 /path/to/github-app.pem && sudo chmod 0440 /path/to/github-app.pem`).
 
+## Container Resource Limits
+
+To protect the Docker host from runaway CI builds, memory leaks, or fork bombs, `docker-compose.yml` and generated `docker-compose.repos.yml` services enforce configurable `mem_limit` and `pids_limit` values via `.env`:
+
+| Variable | Default | Applies To | Notes |
+| :--- | :--- | :--- | :--- |
+| `RUNNER_MEM_LIMIT` | `4g` | `runner` and every `runner-<slug>` | Per-runner container memory limit |
+| `RUNNER_PIDS_LIMIT` | `512` | `runner` and every `runner-<slug>` | Per-runner PID ceiling (runner agent + job shell processes) |
+| `DIND_MEM_LIMIT` | `8g` | `dind` | Shared across `dockerd`, `containerd`, BuildKit, and all nested build/test containers |
+| `DIND_PIDS_LIMIT` | `2048` | `dind` | Shared PID ceiling for the DinD daemon and all concurrent inner containers |
+
+Increase `DIND_MEM_LIMIT` / `DIND_PIDS_LIMIT` when running heavy parallel Docker builds across multiple repository runners, or lower them on smaller hosts.
+
+## Rootless DinD (`docker:29-dind-rootless`)
+
+An optional Compose override ([docker-compose.rootless-dind.yml](docker-compose.rootless-dind.yml)) is provided for CI workloads that do not require privileged inner containers or host UID-matched workspace bind mounts.
+
+### Enabling Rootless DinD
+
+- **Multi-repository**: Set `DIND_ROOTLESS=true` in `.env` and run `./scripts/setup-repos.sh up` (or `.\scripts\setup-repos.ps1 up`).
+- **Single-repository**: Include the override file explicitly:
+
+  ```bash
+  docker compose -f docker-compose.yml -f docker-compose.rootless-dind.yml --profile single up -d
+  ```
+
+### Security Model & Compatibility Trade-offs
+
+`docker:29-dind-rootless` runs `dockerd` inside an unprivileged user namespace (`rootless` UID `1000`, subordinate IDs `100000:65536`), so `root` inside nested CI containers is mapped to an unprivileged UID rather than host UID `0`. Keep the following trade-offs in mind when deciding between `docker:29-dind` (default) and `docker:29-dind-rootless`:
+
+1. **Outer `privileged: true` is still required portably**: Upstream `docker-library/docker` notes that running `docker:29-dind-rootless` still requires `privileged: true` on the outer `dind` container across standard hosts (alternatives require host-specific `seccomp=unconfined`, `apparmor=unconfined`, unmasked `/proc`/`/sys`, and `/dev/net/tun`, and `no-new-privileges` breaks `newuidmap`/`rootlesskit`). `dind-rootless` provides defense-in-depth for nested container escapes rather than removing `privileged: true` on the outer sidecar.
+2. **User namespaces & workspace bind-mount UID mismatch**: The host kernel must permit unprivileged user namespaces (check `kernel.unprivileged_userns_clone` and Ubuntu 24.04+/26.04 AppArmor userns restrictions). Runner containers write `/runner-work` files as UID/GID `10001`, which lies outside `dind-rootless`'s mapped range (`1000` -> `0`, `100000-165535` -> `1-65535`). Standard `docker build` commands stream build contexts over mTLS `tcp://dind:2376` and work normally, but inner containers running `docker run -v "$GITHUB_WORKSPACE:/app"` cannot write to `10001`-owned workspace bind mounts or read `0600` workspace files (`EACCES`).
+3. **TLS `/certs` volume ownership & daemon storage**: A fresh `dind-certs` volume works out-of-the-box over mTLS (`tcp://dind:2376`) because `/certs` and `/certs/client` are `1777` and `dockerd-entrypoint.sh` sets `/certs/client/key.pem` to `0644` (readable by runner UID `10001`). However, switching an **existing** stack between root `dind` and `dind-rootless` leaves incompatible file ownership in `dind-certs` — remove and recreate `dind-certs` (`docker compose down` then `docker volume rm <project>_dind-certs`) when switching modes. Rootless daemon storage uses a separate `dind-rootless-storage` volume mounted at `/home/rootless/.local/share/docker`.
+4. **BuildKit / `overlayfs` & networking performance**: Native rootless `overlay2` requires Linux kernel `>= 5.11` and a compatible backing filesystem; otherwise `dockerd` falls back to slower `fuse-overlayfs` or `vfs` storage drivers. Inner container networking also traverses `slirp4netns` user-space NAT rather than direct kernel bridge/veth forwarding.
+5. **Multi-arch builds & privileged inner containers**: `docker/setup-qemu-action` (`tonistiigi/binfmt`) cannot register `binfmt_misc` handlers from inside a user namespace (multi-arch emulation only works if `binfmt_misc` handlers are already installed on the Docker host). Workloads requiring `--privileged` inner containers (e.g., KinD, k3s, or nested FUSE mounts) are not supported.
+
 ## Architecture Overview
 
 - `init-volumes`: One-shot root container (`restart: "no"`) that initializes shared named volumes (`runner-toolcache`, `runner-mise`, `runner-pkgcache`, `runner-work`, plus `runner-config-*` in persistent mode) with ownership `10001:10001` before `init-tools` and runner containers start.
 - `init-tools`: One-shot unprivileged container (`10001:10001`, `no-new-privileges:true`, `cap_drop: [ALL]`) that runs `/opt/runner/init-tools.sh` to provision `RUNNER_TOOLS` into `runner-mise` and generate `/opt/mise/env.sh`.
-- `dind`: Privileged `docker:29-dind` container listening on `tcp://dind:2376` with TLS certificates shared read-only to runners via `dind-certs` and sharing `runner-work` so Docker build contexts and bind mounts resolve consistently.
-- `runner-*`: Unprivileged runner containers (`10001:10001`, `no-new-privileges:true`, `cap_drop: [ALL]`) connected over the `runner-net` bridge network.
+- `dind`: Resource-limited (`DIND_MEM_LIMIT`, `DIND_PIDS_LIMIT`) `docker:29-dind` container (or optional `docker:29-dind-rootless` via `docker-compose.rootless-dind.yml`) listening on `tcp://dind:2376` with TLS certificates shared read-only to runners via `dind-certs` and sharing `runner-work` so Docker build contexts and bind mounts resolve consistently.
+- `runner-*`: Unprivileged, resource-limited (`RUNNER_MEM_LIMIT`, `RUNNER_PIDS_LIMIT`) runner containers (`10001:10001`, `no-new-privileges:true`, `cap_drop: [ALL]`) connected over the `runner-net` bridge network.
 
 ## License
 

@@ -5,6 +5,7 @@ $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoRoot = Split-Path -Parent $ScriptDir
 $EnvFile = if ($env:ENV_FILE) { $env:ENV_FILE } else { Join-Path $RepoRoot '.env' }
 $BaseCompose = Join-Path $RepoRoot 'docker-compose.yml'
+$RootlessCompose = Join-Path $RepoRoot 'docker-compose.rootless-dind.yml'
 $ReposCompose = Join-Path $RepoRoot 'docker-compose.repos.yml'
 
 function Show-Usage {
@@ -109,12 +110,26 @@ function ConvertTo-RepoSlug {
 }
 
 function Get-ComposeBaseArgs {
+    $dindRootless = Get-EnvOrDefault -Name 'DIND_ROOTLESS' -DefaultValue 'false'
+    if ($dindRootless -ne 'true' -and $dindRootless -ne 'false') {
+        Write-Err "Invalid DIND_ROOTLESS='$dindRootless'. Must be 'true' or 'false'."
+        exit 1
+    }
+
     $composeArgs = New-Object System.Collections.Generic.List[string]
     $composeArgs.Add('compose')
     $composeArgs.Add('--env-file')
     $composeArgs.Add($EnvFile)
     $composeArgs.Add('-f')
     $composeArgs.Add($BaseCompose)
+    if ($dindRootless -eq 'true') {
+        if (-not (Test-Path -LiteralPath $RootlessCompose -PathType Leaf)) {
+            Write-Err "Rootless DinD override file not found: $RootlessCompose"
+            exit 1
+        }
+        $composeArgs.Add('-f')
+        $composeArgs.Add($RootlessCompose)
+    }
     if (Test-Path -LiteralPath $ReposCompose -PathType Leaf) {
         $composeArgs.Add('-f')
         $composeArgs.Add($ReposCompose)
@@ -161,6 +176,8 @@ function Write-ReposComposeFile {
     $lines.Add('  restart: unless-stopped')
     $lines.Add('  user: "10001:10001"')
     $lines.Add('  stop_grace_period: 30s')
+    $lines.Add('  mem_limit: ${RUNNER_MEM_LIMIT:-4g}')
+    $lines.Add('  pids_limit: ${RUNNER_PIDS_LIMIT:-512}')
     $lines.Add('  security_opt:')
     $lines.Add('    - no-new-privileges:true')
     $lines.Add('  cap_drop:')
@@ -220,10 +237,10 @@ function Write-ReposComposeFile {
         $lines.Add('      RUNNER_CONFIG_DIR: "/opt/runner/config"')
 
         if ($runnerMode -eq 'ephemeral') {
-            $lines.Add('      GITHUB_PAT: "${GITHUB_PAT:-}"')
             $lines.Add('      GH_APP_ID: "${GH_APP_ID:-}"')
             $lines.Add('      GH_APP_INSTALLATION_ID: "${GH_APP_INSTALLATION_ID:-}"')
             $lines.Add('      GH_APP_PRIVATE_KEY_PATH: "${GH_APP_PRIVATE_KEY_PATH:-}"')
+            $lines.Add('      GITHUB_PAT: "${GITHUB_PAT:-}"')
         }
 
         if ($runnerMode -eq 'persistent' -or -not [string]::IsNullOrEmpty($appKeyHostPath)) {
