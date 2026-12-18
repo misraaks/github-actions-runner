@@ -129,6 +129,7 @@ jobs:
             gh --version
             mise --version
             docker --version
+            flock --version
             /opt/runner/bin/Runner.Listener --version
             RUNNER_TOOLS="node@24" /opt/runner/init-tools.sh
             source /opt/mise/env.sh
