@@ -1,0 +1,19 @@
+# Optional Compose override to run DinD with docker:29-dind-rootless (defense-in-depth user namespace).
+#
+# Single-repo usage:
+#   docker compose -f docker-compose.yml -f docker-compose.rootless-dind.yml --profile single up -d
+#
+# Multi-repo usage:
+#   Set DIND_ROOTLESS=true in .env and run ./scripts/setup-repos.sh up (or .\scripts\setup-repos.ps1 up)
+#
+# Note: When switching an existing stack between root and rootless DinD, remove the
+# dind-certs volume first so TLS certificates are regenerated with matching ownership.
+
+services:
+  dind:
+    image: docker:29-dind-rootless@sha256:e56c5ebc87cf108b571f65b11955793eeeda593c7ef40565e368a222c28f9ad9
+    volumes:
+      - dind-rootless-storage:/home/rootless/.local/share/docker
+
+volumes:
+  dind-rootless-storage:

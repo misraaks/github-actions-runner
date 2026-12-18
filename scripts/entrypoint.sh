@@ -65,13 +65,16 @@ mint_github_app_token() {
 }
 
 resolve_api_auth_token() {
+    if [[ -n "${GH_APP_ID:-}" && -n "${GH_APP_INSTALLATION_ID:-}" && -n "${GH_APP_PRIVATE_KEY_PATH:-}" ]]; then
+        if [[ -n "${GITHUB_PAT:-}" ]]; then
+            log "Both GitHub App credentials and GITHUB_PAT are set; preferring GitHub App authentication." >&2
+        fi
+        mint_github_app_token
+        return $?
+    fi
     if [[ -n "${GITHUB_PAT:-}" ]]; then
         printf '%s' "${GITHUB_PAT}"
         return 0
-    fi
-    if [[ -n "${GH_APP_ID:-}" && -n "${GH_APP_INSTALLATION_ID:-}" && -n "${GH_APP_PRIVATE_KEY_PATH:-}" ]]; then
-        mint_github_app_token
-        return $?
     fi
     return 1
 }

@@ -19,6 +19,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(normalize_host_path "$(cd "${SCRIPT_DIR}/.." && pwd)")"
 ENV_FILE="$(normalize_host_path "${ENV_FILE:-${REPO_ROOT}/.env}")"
 BASE_COMPOSE="$(normalize_host_path "${REPO_ROOT}/docker-compose.yml")"
+ROOTLESS_COMPOSE="$(normalize_host_path "${REPO_ROOT}/docker-compose.rootless-dind.yml")"
 REPOS_COMPOSE="$(normalize_host_path "${REPO_ROOT}/docker-compose.repos.yml")"
 
 usage() {
@@ -102,11 +103,27 @@ slugify_repo() {
 }
 
 compose_cmd() {
-    if [[ -f "${REPOS_COMPOSE}" ]]; then
-        docker compose --env-file "${ENV_FILE}" -f "${BASE_COMPOSE}" -f "${REPOS_COMPOSE}" "$@"
-    else
-        docker compose --env-file "${ENV_FILE}" -f "${BASE_COMPOSE}" "$@"
+    local dind_rootless="${DIND_ROOTLESS:-false}"
+    local compose_files=(-f "${BASE_COMPOSE}")
+
+    if [[ "${dind_rootless}" != "true" && "${dind_rootless}" != "false" ]]; then
+        err "Invalid DIND_ROOTLESS='${dind_rootless}'. Must be 'true' or 'false'."
+        exit 1
     fi
+
+    if [[ "${dind_rootless}" == "true" ]]; then
+        if [[ ! -f "${ROOTLESS_COMPOSE}" ]]; then
+            err "Rootless DinD override file not found: ${ROOTLESS_COMPOSE}"
+            exit 1
+        fi
+        compose_files+=(-f "${ROOTLESS_COMPOSE}")
+    fi
+
+    if [[ -f "${REPOS_COMPOSE}" ]]; then
+        compose_files+=(-f "${REPOS_COMPOSE}")
+    fi
+
+    docker compose --env-file "${ENV_FILE}" "${compose_files[@]}" "$@"
 }
 
 generate_compose_file() {
@@ -148,6 +165,8 @@ EOF
   restart: unless-stopped
   user: "10001:10001"
   stop_grace_period: 30s
+  mem_limit: ${RUNNER_MEM_LIMIT:-4g}
+  pids_limit: ${RUNNER_PIDS_LIMIT:-512}
   security_opt:
     - no-new-privileges:true
   cap_drop:
@@ -216,10 +235,10 @@ EOF
 EOF
             if [[ "${runner_mode}" == "ephemeral" ]]; then
                 cat <<'EOF'
-      GITHUB_PAT: "${GITHUB_PAT:-}"
       GH_APP_ID: "${GH_APP_ID:-}"
       GH_APP_INSTALLATION_ID: "${GH_APP_INSTALLATION_ID:-}"
       GH_APP_PRIVATE_KEY_PATH: "${GH_APP_PRIVATE_KEY_PATH:-}"
+      GITHUB_PAT: "${GITHUB_PAT:-}"
 EOF
             fi
 

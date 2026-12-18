@@ -32,13 +32,17 @@ jobs:
           shellcheck "${scripts[@]}"
 
       - name: Validate Docker Compose configuration
-        run: docker compose config -q
+        run: |
+          set -euo pipefail
+          docker compose config -q
+          docker compose -f docker-compose.yml -f docker-compose.rootless-dind.yml config -q
 
       - name: Validate generated multi-repo Compose configuration
         run: |
           set -euo pipefail
           ./scripts/setup-repos.sh --env-file .env.example sync
           RUNNER_MODE=persistent ./scripts/setup-repos.sh --env-file .env.example sync
+          DIND_ROOTLESS=true ./scripts/setup-repos.sh --env-file .env.example sync
           rm -f docker-compose.repos.yml
 
       - name: Validate PowerShell script syntax
@@ -65,14 +69,14 @@ jobs:
           if python3 -c "import yaml" 2>/dev/null; then
             python3 -c '
           import glob, yaml
-          files = sorted(glob.glob(".github/**/*.yml", recursive=True) + ["docker-compose.yml"])
+          files = sorted(glob.glob(".github/**/*.yml", recursive=True) + ["docker-compose.yml", "docker-compose.rootless-dind.yml"])
           for path in files:
               with open(path, "r", encoding="utf-8") as fh:
                   yaml.safe_load(fh)
           print(f"Validated {len(files)} YAML files.")
           '
           else
-            for path in docker-compose.yml $(find .github -name "*.yml" | sort); do
+            for path in docker-compose.yml docker-compose.rootless-dind.yml $(find .github -name "*.yml" | sort); do
               yq '.' "${path}" >/dev/null
             done
           fi
