@@ -12,7 +12,7 @@ A hardened, multi-architecture (`linux/amd64` and `linux/arm64`) self-hosted Git
   - `persistent`: Stores `.runner` and `.credentials` in per-repository named volumes (`RUNNER_CONFIG_DIR`) so containers can restart without storing a long-lived PAT.
 - **Recommended GitHub App Authentication**: Prefers short-lived GitHub App installation tokens (`GH_APP_*` with `openssl` RS256 JWT minting) paired with `RUNNER_MODE=ephemeral`, with fine-grained `GITHUB_PAT` or one-shot `REGISTRATION_TOKEN` registration via local `gh` CLI as fallbacks.
 - **Persistent Shared Caches**: Pre-configured named volumes for `AGENT_TOOLSDIRECTORY` / `RUNNER_TOOL_CACHE` (`/opt/hostedtoolcache`), `mise` runtimes (`/opt/mise`), package caches (`/cache` for mise downloads, uv, pip, Go, Ansible, and XDG), and same-mount `pnpm` hardlink store (`/runner-work/.pnpm-store`).
-- **Automatic Workspace Cleanup**: Job hooks (`hooks/job-started.sh`, `hooks/job-completed.sh`) prepare cache directories before each job and clean `$GITHUB_WORKSPACE` after completion while keeping shared caches intact.
+- **Automatic Workspace Cleanup & DinD Garbage Collection**: Job hooks (`hooks/job-started.sh`, `hooks/job-completed.sh`) prepare cache directories before each job, clean `$GITHUB_WORKSPACE` after completion, and run lock-guarded, throttled DinD pruning while keeping shared package and toolchain caches intact.
 - **Automated CI/CD & Maintenance**: Multi-arch GHCR builds (`ubuntu-26.04` and `ubuntu-26.04-arm`), daily `actions/runner` version-bump PRs, and weekly Dependabot updates.
 
 ## Prerequisites
@@ -190,6 +190,24 @@ To protect the Docker host from runaway CI builds, memory leaks, or fork bombs, 
 | `DIND_PIDS_LIMIT` | `2048` | `dind` | Shared PID ceiling for the DinD daemon and all concurrent inner containers |
 
 Increase `DIND_MEM_LIMIT` / `DIND_PIDS_LIMIT` when running heavy parallel Docker builds across multiple repository runners, or lower them on smaller hosts.
+
+## DinD Garbage Collection (`hooks/job-completed.sh`)
+
+After each job finishes, `hooks/job-completed.sh` cleans `$GITHUB_WORKSPACE` and runs a throttled, non-blocking `flock`-guarded (`/cache/.docker-gc.lock`) DinD garbage collection pass (at most once per `DIND_GC_INTERVAL_SECONDS`, stamped in `/cache/.last-docker-gc`):
+
+1. `docker container prune -f --filter "until=${DIND_GC_CONTAINER_UNTIL}"` — Reaps exited containers from crashed/canceled jobs (including abandoned Buildx builder containers) without touching active jobs.
+2. `docker volume prune -f` — Reclaims orphaned anonymous volumes only (never passes `--all` / `-a`, so named volumes stay intact).
+3. `docker image prune -af --filter "until=${DIND_GC_IMAGE_UNTIL}"` — Reclaims unused old tagged and dangling images while keeping recently pulled/built images warm.
+4. `docker builder prune -f --keep-storage="${DIND_GC_BUILDER_KEEP_STORAGE}"` — Caps BuildKit build cache storage.
+
+Shared package and toolchain caches (`/cache/*`, `/runner-work/.pnpm-store`, `/opt/hostedtoolcache`, and `/opt/mise`) are never pruned.
+
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `DIND_GC_INTERVAL_SECONDS` | `86400` | Minimum interval in seconds between DinD GC runs (default: 24 hours) |
+| `DIND_GC_CONTAINER_UNTIL` | `24h` | Minimum age for pruning exited DinD containers |
+| `DIND_GC_IMAGE_UNTIL` | `336h` | Minimum age for pruning unused DinD images (default: 14 days) |
+| `DIND_GC_BUILDER_KEEP_STORAGE` | `10GB` | BuildKit cache storage target preserved during builder pruning |
 
 ## Rootless DinD (`docker:29-dind-rootless`)
 
