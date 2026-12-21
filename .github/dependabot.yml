@@ -10,6 +10,8 @@ updates:
     cooldown:
       default-days: 0
     open-pull-requests-limit: 5
+    assignees:
+      - "misraaks"
     groups:
       docker:
         patterns:
@@ -27,6 +29,8 @@ updates:
     cooldown:
       default-days: 0
     open-pull-requests-limit: 5
+    assignees:
+      - "misraaks"
     groups:
       docker-compose:
         patterns:
@@ -44,6 +48,8 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
+    assignees:
+      - "misraaks"
     groups:
       actions:
         patterns:
