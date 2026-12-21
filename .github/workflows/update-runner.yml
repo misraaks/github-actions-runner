@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: update-runner
+  cancel-in-progress: true
+
 jobs:
   update-runner:
     name: Check & Bump actions/runner
@@ -20,7 +24,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Check latest actions/runner release and update Dockerfile
         id: check
@@ -71,7 +75,7 @@ jobs:
       - name: Create Pull Request
         id: cpr
         if: steps.check.outputs.updated == 'true'
-        uses: peter-evans/create-pull-request@v8
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           commit-message: "chore(runner): bump actions/runner to v${{ steps.check.outputs.version }}"
@@ -86,6 +90,7 @@ jobs:
           delete-branch: true
           labels: |
             dependencies
+          assignees: misraaks
 
       - name: Trigger CI on chore/bump-actions-runner
         if: steps.check.outputs.updated == 'true' && steps.cpr.outputs.pull-request-url != ''
