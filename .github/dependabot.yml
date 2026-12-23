@@ -15,7 +15,7 @@ updates:
     reviewers:
       - "misraaks"
     groups:
-      docker:
+      docker-images:
         patterns:
           - "*"
     labels:
