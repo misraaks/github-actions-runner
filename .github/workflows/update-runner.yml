@@ -2,7 +2,7 @@ name: Update GitHub Actions Runner
 
 on:
   schedule:
-    - cron: '0 8 * * *'
+    - cron: '0 9 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -25,6 +25,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Check latest actions/runner release and update Dockerfile
         id: check
@@ -91,16 +93,10 @@ jobs:
           labels: |
             dependencies
           assignees: misraaks
+          reviewers: misraaks
 
       - name: Trigger CI on chore/bump-actions-runner
         if: steps.check.outputs.updated == 'true' && steps.cpr.outputs.pull-request-url != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh workflow run ci.yml --ref chore/bump-actions-runner
-
-      - name: Enable squash auto-merge
-        if: steps.check.outputs.updated == 'true' && steps.cpr.outputs.pull-request-url != ''
-        env:
-          PR_URL: ${{ steps.cpr.outputs.pull-request-url }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh pr merge --auto --squash "$PR_URL"

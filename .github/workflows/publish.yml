@@ -10,9 +10,7 @@ on:
       - '.github/SECURITY.md'
       - '.github/dependabot.yml'
       - '.github/workflows/ci.yml'
-      - '.github/workflows/dependabot-automerge.yml'
       - '.github/workflows/update-runner.yml'
-      - '.github/workflows/publish-on-merge.yml'
   workflow_dispatch:
 
 permissions:

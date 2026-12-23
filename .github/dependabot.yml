@@ -8,9 +8,11 @@ updates:
       time: "06:00"
       timezone: "America/New_York"
     cooldown:
-      default-days: 0
+      default-days: 7
     open-pull-requests-limit: 5
     assignees:
+      - "misraaks"
+    reviewers:
       - "misraaks"
     groups:
       docker:
@@ -27,9 +29,11 @@ updates:
       time: "06:00"
       timezone: "America/New_York"
     cooldown:
-      default-days: 0
+      default-days: 7
     open-pull-requests-limit: 5
     assignees:
+      - "misraaks"
+    reviewers:
       - "misraaks"
     groups:
       docker-compose:
@@ -49,6 +53,8 @@ updates:
       default-days: 7
     open-pull-requests-limit: 5
     assignees:
+      - "misraaks"
+    reviewers:
       - "misraaks"
     groups:
       actions:
