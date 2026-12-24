@@ -9,9 +9,10 @@ ARG TARGETARCH
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Install base tooling, official Docker CLI/Buildx/Compose, GitHub CLI, and mise
+# Upgrade base packages and install base tooling, official Docker CLI/Buildx/Compose, GitHub CLI, and mise
 RUN set -eux; \
     apt-get update; \
+    apt-get upgrade -y --no-install-recommends; \
     apt-get install -y --no-install-recommends \
         bash \
         ca-certificates \
