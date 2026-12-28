@@ -18,11 +18,6 @@ updates:
       docker-images:
         patterns:
           - "*"
-    ignore:
-      - dependency-name: "*ubuntu*"
-        update-types:
-          - "version-update:semver-major"
-          - "version-update:semver-minor"
     labels:
       - "dependencies"
 
@@ -44,11 +39,6 @@ updates:
       docker-compose:
         patterns:
           - "*"
-    ignore:
-      - dependency-name: "*ubuntu*"
-        update-types:
-          - "version-update:semver-major"
-          - "version-update:semver-minor"
     labels:
       - "dependencies"
 

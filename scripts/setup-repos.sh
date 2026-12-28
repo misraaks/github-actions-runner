@@ -190,17 +190,28 @@ EOF
 services:
 EOF
 
-        if [[ "${runner_mode}" == "persistent" ]]; then
+        if [[ "${runner_mode}" == "persistent" || "${build_local}" == "true" ]]; then
             cat <<'EOF'
   init-volumes:
+EOF
+            if [[ "${build_local}" == "true" ]]; then
+                cat <<EOF
+    image: ${image_expr}
+    build:
+      context: .
+EOF
+            fi
+            if [[ "${runner_mode}" == "persistent" ]]; then
+                cat <<'EOF'
     volumes:
 EOF
-            for repo in "${REPO_LIST[@]}"; do
-                slug="$(slugify_repo "${repo}")"
-                cat <<EOF
+                for repo in "${REPO_LIST[@]}"; do
+                    slug="$(slugify_repo "${repo}")"
+                    cat <<EOF
       - runner-config-${slug}:/runner-configs/${slug}
 EOF
-            done
+                done
+            fi
         fi
 
         if [[ "${build_local}" == "true" ]]; then
