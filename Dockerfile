@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+FROM debian:trixie-slim
 
 ARG RUNNER_VERSION="2.339.1"
 ARG RUNNER_SHA256_AMD64="54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f"
@@ -27,13 +27,9 @@ RUN set -eux; \
         xz-utils \
         zstd; \
     install -m 0755 -d /etc/apt/keyrings; \
-    curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc; \
+    curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc; \
     chmod a+r /etc/apt/keyrings/docker.asc; \
-    UBUNTU_CODENAME="$(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")"; \
-    if ! curl -fsSI "https://download.docker.com/linux/ubuntu/dists/${UBUNTU_CODENAME}/Release" >/dev/null 2>&1; then \
-        UBUNTU_CODENAME="noble"; \
-    fi; \
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${UBUNTU_CODENAME} stable" \
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian trixie stable" \
         > /etc/apt/sources.list.d/docker.list; \
     curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/githubcli-archive-keyring.gpg; \
     chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg; \
@@ -94,17 +90,7 @@ RUN set -eux; \
     echo "${EXPECTED_SHA256}  ${TARBALL}" | sha256sum -c -; \
     tar -xzf "${TARBALL}" -C /opt/runner; \
     rm -f "${TARBALL}"; \
-    if ! /opt/runner/bin/installdependencies.sh; then \
-        echo "installdependencies.sh failed on Ubuntu 26.04; applying libicu compatibility fallback"; \
-        apt-get update; \
-        ICU_PKG="$(apt-cache search --names-only '^libicu[0-9]+$' | awk '{print $1}' | sort -V | tail -n1 || true)"; \
-        LTTNG_PKG="$(apt-cache show liblttng-ust1t64 >/dev/null 2>&1 && echo liblttng-ust1t64 || echo liblttng-ust1)"; \
-        apt-get install -y --no-install-recommends \
-            "${ICU_PKG:-libicu-dev}" \
-            libkrb5-3 \
-            "${LTTNG_PKG}" \
-            zlib1g; \
-    fi; \
+    /opt/runner/bin/installdependencies.sh; \
     rm -rf /var/lib/apt/lists/*; \
     chown -R 10001:10001 /opt/runner /opt/hostedtoolcache /opt/mise /cache /runner-work
 

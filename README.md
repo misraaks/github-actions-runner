@@ -1,6 +1,6 @@
 # Dockerized Self-Hosted GitHub Actions Runner
 
-A hardened, multi-architecture (`linux/amd64` and `linux/arm64`) self-hosted GitHub Actions runner stack built on Ubuntu 26.04 and Docker-in-Docker (DinD).
+A hardened, multi-architecture (`linux/amd64` and `linux/arm64`) self-hosted GitHub Actions runner stack built on Debian 13 (`debian:trixie-slim`) and Docker-in-Docker (DinD).
 
 ## Features
 

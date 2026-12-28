@@ -200,12 +200,19 @@ function Write-ReposComposeFile {
     $lines.Add('')
     $lines.Add('services:')
 
-    if ($runnerMode -eq 'persistent') {
+    if ($runnerMode -eq 'persistent' -or $buildLocal -eq 'true') {
         $lines.Add('  init-volumes:')
-        $lines.Add('    volumes:')
-        foreach ($repo in $Repos) {
-            $slug = ConvertTo-RepoSlug -Repo $repo
-            $lines.Add("      - runner-config-${slug}:/runner-configs/${slug}")
+        if ($buildLocal -eq 'true') {
+            $lines.Add("    image: $imageExpr")
+            $lines.Add('    build:')
+            $lines.Add('      context: .')
+        }
+        if ($runnerMode -eq 'persistent') {
+            $lines.Add('    volumes:')
+            foreach ($repo in $Repos) {
+                $slug = ConvertTo-RepoSlug -Repo $repo
+                $lines.Add("      - runner-config-${slug}:/runner-configs/${slug}")
+            }
         }
     }
 
