@@ -15,7 +15,7 @@ concurrency:
 jobs:
   update-runner:
     name: Check & Bump actions/runner
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 15
     permissions:
       contents: write
@@ -24,7 +24,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -70,16 +70,18 @@ jobs:
             -e "s/^ARG RUNNER_SHA256_ARM64=\"[^\"]*\"/ARG RUNNER_SHA256_ARM64=\"${SHA_ARM64}\"/" \
             Dockerfile
 
-          echo "updated=true" >> "$GITHUB_OUTPUT"
-          echo "version=${LATEST_VERSION}" >> "$GITHUB_OUTPUT"
-          echo "previous=${CURRENT_VERSION}" >> "$GITHUB_OUTPUT"
+          {
+            echo "updated=true"
+            echo "version=${LATEST_VERSION}"
+            echo "previous=${CURRENT_VERSION}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Create Pull Request
         id: cpr
         if: steps.check.outputs.updated == 'true'
-        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8
+        uses: misraaks/github-workflows/actions/commit-or-pr@main
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: chore/bump-actions-runner
           commit-message: "chore(runner): bump actions/runner to v${{ steps.check.outputs.version }}"
           title: "chore(runner): bump actions/runner from v${{ steps.check.outputs.previous }} to v${{ steps.check.outputs.version }}"
           body: |
@@ -88,15 +90,9 @@ jobs:
             - **Previous version:** `v${{ steps.check.outputs.previous }}`
             - **New version:** `v${{ steps.check.outputs.version }}`
             - **Checksums:** verified directly from the official `actions/runner` release assets for `linux-x64` and `linux-arm64`.
-          branch: chore/bump-actions-runner
-          delete-branch: true
-          labels: |
-            dependencies
-          assignees: misraaks
-          reviewers: misraaks
 
       - name: Trigger CI on chore/bump-actions-runner
         if: steps.check.outputs.updated == 'true' && steps.cpr.outputs.pull-request-url != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh workflow run ci.yml --ref chore/bump-actions-runner
+        run: gh workflow run publish.yml --ref chore/bump-actions-runner

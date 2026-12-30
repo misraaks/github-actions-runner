@@ -9,8 +9,9 @@ on:
       - '.github/PULL_REQUEST_TEMPLATE.md'
       - '.github/SECURITY.md'
       - '.github/dependabot.yml'
-      - '.github/workflows/ci.yml'
       - '.github/workflows/update-runner.yml'
+  pull_request:
+    branches: [main]
   schedule:
     - cron: '20 9 * * 1'
   workflow_dispatch:
@@ -26,19 +27,65 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  lint:
+    name: Lint & Config Validation
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate shell script syntax and ShellCheck
+        run: |
+          set -euo pipefail
+          mapfile -t scripts < <(find scripts hooks -type f -name '*.sh' | sort)
+          for script in "${scripts[@]}"; do
+            bash -n "${script}"
+          done
+          shellcheck "${scripts[@]}"
+
+      - name: Validate Docker Compose configuration
+        run: |
+          set -euo pipefail
+          docker compose config -q
+          docker compose -f docker-compose.yml -f docker-compose.rootless-dind.yml config -q
+
+      - name: Validate generated multi-repo Compose configuration
+        run: |
+          set -euo pipefail
+          ./scripts/setup-repos.sh --env-file .env.example sync
+          RUNNER_MODE=persistent ./scripts/setup-repos.sh --env-file .env.example sync
+          DIND_ROOTLESS=true ./scripts/setup-repos.sh --env-file .env.example sync
+          rm -f docker-compose.repos.yml
+
+      - name: Validate YAML files
+        run: |
+          set -euo pipefail
+          python3 -c '
+          import glob, yaml
+          files = sorted(glob.glob(".github/**/*.yml", recursive=True) + ["docker-compose.yml", "docker-compose.rootless-dind.yml"])
+          for path in files:
+              with open(path, "r", encoding="utf-8") as fh:
+                  yaml.safe_load(fh)
+          print(f"Validated {len(files)} YAML files.")
+          '
+
   resolve:
     name: Resolve Runner Version
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 5
     outputs:
       runner_version: ${{ steps.version.outputs.runner_version }}
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -55,7 +102,7 @@ jobs:
 
   publish:
     name: Build & Publish Multi-Arch Image
-    needs: [resolve]
+    needs: [lint, resolve]
     permissions:
       contents: read
       packages: write
@@ -64,18 +111,8 @@ jobs:
       platforms: 'linux/amd64,linux/arm64'
       allow_self_hosted: false
       force_rebuild: ${{ inputs.force_rebuild == true }}
+      smoke_test_command: ./scripts/smoke-test.sh
       tags: |
-        type=raw,value=latest
-        type=raw,value=v${{ needs.resolve.outputs.runner_version }}
+        type=raw,value=latest,enable={{is_default_branch}}
+        type=raw,value=v${{ needs.resolve.outputs.runner_version }},enable={{is_default_branch}}
       timeout_minutes: 25
-
-  cleanup:
-    name: Clean Up Untagged GHCR Versions
-    needs: [publish]
-    if: ${{ github.event_name != 'pull_request' }}
-    permissions:
-      contents: read
-      packages: write
-    uses: misraaks/github-workflows/.github/workflows/ghcr-cleanup.yml@main
-    with:
-      allow_self_hosted: false
