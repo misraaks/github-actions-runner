@@ -5,7 +5,7 @@ A hardened, multi-architecture (`linux/amd64` and `linux/arm64`) self-hosted Git
 ## Features
 
 - **Hardened Non-Root Execution**: Runners execute as UID/GID `10001` (`runner`) with `no-new-privileges:true`, `cap_drop: [ALL]`, and configurable `mem_limit` / `pids_limit` guardrails, avoiding collisions with common host UIDs (`1000`, `1001`).
-- **Slim, Language-Agnostic Image**: Ships only base CLI tooling (`git`, `jq`, `gh`, `shellcheck`, `docker`/`buildx`/`compose`, `openssh-client`) plus the GitHub Actions runner; workflows provision their own language toolchains (`setup-vp`, `setup-uv`, `setup-java`, `setup-go`, `setup-swift`, etc.) directly into persistent shared cache volumes.
+- **Slim, Language-Agnostic Image**: Ships only base CLI tooling (`git`, `jq`, `gh`, `shellcheck`, `docker`/`buildx`/`compose`, `openssh-client`) plus the GitHub Actions runner; workflows provision their own language toolchains (`setup-vp`, `setup-uv`, `setup-java`, `setup-go`, etc.) directly into persistent shared cache volumes, or run heavier toolchains (such as official `swift` images) inside the DinD sidecar.
 - **Isolated Docker-in-Docker (DinD)**: Jobs run Docker builds and containers against an isolated `docker:29-dind` sidecar over TLS (`DOCKER_TLS_VERIFY=1`) instead of mounting the host Docker socket, with configurable memory/PID limits and an optional `docker:29-dind-rootless` Compose override.
 - **Ephemeral & Persistent Modes**:
   - `ephemeral` (default): Registers for a single job, exits cleanly, and restarts via Docker Compose for a fresh environment on every run.
@@ -154,9 +154,9 @@ docker compose --profile single up -d
 
 ## Persistent Shared Caches
 
-Instead of baking language toolchains into the GHCR image, workflows provision the exact versions they need using standard setup actions (`setup-vp`, `setup-uv`, `actions/setup-java`, `actions/setup-go`, `swift-actions/setup-swift`, etc.), and the runner persists downloaded toolchains and package caches across jobs and ephemeral restarts via shared named volumes:
+Instead of baking language toolchains into the GHCR image, workflows provision the exact versions they need using standard setup actions (`setup-vp`, `setup-uv`, `actions/setup-java`, `actions/setup-go`, etc.)—or run official toolchain containers (such as `swift`) via the DinD sidecar—and the runner persists downloaded toolchains and package caches across jobs and ephemeral restarts via shared named volumes:
 
-- `AGENT_TOOLSDIRECTORY` / `RUNNER_TOOL_CACHE` (`/opt/hostedtoolcache`, volume `runner-toolcache`): Shared `@actions/tool-cache` store used by `actions/setup-*`, `astral-sh/setup-uv`, and `swift-actions/setup-swift`.
+- `AGENT_TOOLSDIRECTORY` / `RUNNER_TOOL_CACHE` (`/opt/hostedtoolcache`, volume `runner-toolcache`): Shared `@actions/tool-cache` store used by `actions/setup-*` and `astral-sh/setup-uv`.
 - `VP_HOME` (`/cache/vp`, volume `runner-pkgcache`): Shared Vite+ root for `vp` binaries, Vite+-managed Node.js versions, and package managers.
 - `UV_PYTHON_INSTALL_DIR` (`/cache/uv/python`) and `UV_TOOL_DIR` (`/cache/uv/tools`): Shared `uv`-managed Python installations and tool environments.
 - `XDG_CACHE_HOME` (`/cache/xdg`), `PIP_CACHE_DIR` (`/cache/pip`), `GOMODCACHE` (`/cache/go/mod`), `GOCACHE` (`/cache/go/build`), `ANSIBLE_COLLECTIONS_PATH` (`/cache/ansible/collections`): Shared package and CLI caches (including Firebase Emulator JARs under `$XDG_CACHE_HOME/firebase/emulators`).
