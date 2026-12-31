@@ -28,7 +28,7 @@ Usage: ./scripts/setup-repos.sh [--env-file PATH] <command>
 
 Commands:
   sync        Generate docker-compose.repos.yml from .env and validate Compose config
-  up          Sync and start DinD, init-volumes, init-tools, and all configured repo runners
+  up          Sync and start DinD, init-volumes, and all configured repo runners
   down        Stop and remove all Compose services
   register    Register persistent runners via local gh CLI (idempotent)
   deregister  Remove runner registrations via gh CLI and stop services
@@ -176,12 +176,9 @@ EOF
       condition: service_healthy
     init-volumes:
       condition: service_completed_successfully
-    init-tools:
-      condition: service_completed_successfully
   volumes:
     - dind-certs:/certs:ro
     - runner-toolcache:/opt/hostedtoolcache
-    - runner-mise:/opt/mise
     - runner-pkgcache:/cache
     - runner-work:/runner-work
   networks:
@@ -214,15 +211,6 @@ EOF
             fi
         fi
 
-        if [[ "${build_local}" == "true" ]]; then
-            cat <<EOF
-  init-tools:
-    image: ${image_expr}
-    build:
-      context: .
-EOF
-        fi
-
         for repo in "${REPO_LIST[@]}"; do
             slug="$(slugify_repo "${repo}")"
             service_name="runner-${slug}"
@@ -244,7 +232,6 @@ EOF
       RUNNER_MODE: "${runner_mode}"
       RUNNER_LABELS: "\${RUNNER_LABELS:-}"
       RUNNER_GROUP: "\${RUNNER_GROUP:-}"
-      RUNNER_TOOLS: "\${RUNNER_TOOLS-node@24}"
       RUNNER_WORKDIR: "/runner-work/${slug}"
       RUNNER_CONFIG_DIR: "/opt/runner/config"
 EOF
@@ -262,7 +249,6 @@ EOF
     volumes:
       - dind-certs:/certs:ro
       - runner-toolcache:/opt/hostedtoolcache
-      - runner-mise:/opt/mise
       - runner-pkgcache:/cache
       - runner-work:/runner-work
 EOF
