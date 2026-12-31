@@ -52,7 +52,6 @@ RUN set -eux; \
         /opt/runner/hooks \
         /opt/hostedtoolcache \
         /cache/vp \
-        /cache/uv \
         /cache/uv/python \
         /cache/uv/tools \
         /cache/pip \
@@ -60,7 +59,8 @@ RUN set -eux; \
         /cache/go/build \
         /cache/ansible/collections \
         /cache/xdg \
-        /runner-work/.pnpm-store
+        /runner-work/.pnpm-store \
+        /runner-work/.uv-cache
 
 # Download, verify, and install GitHub Actions runner + runtime dependencies
 RUN set -eux; \
@@ -93,7 +93,7 @@ ENV AGENT_TOOLSDIRECTORY=/opt/hostedtoolcache \
     VP_HOME=/cache/vp \
     PNPM_STORE_DIR=/runner-work/.pnpm-store \
     npm_config_store_dir=/runner-work/.pnpm-store \
-    UV_CACHE_DIR=/cache/uv \
+    UV_CACHE_DIR=/runner-work/.uv-cache \
     UV_PYTHON_INSTALL_DIR=/cache/uv/python \
     UV_TOOL_DIR=/cache/uv/tools \
     PIP_CACHE_DIR=/cache/pip \

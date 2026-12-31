@@ -11,7 +11,7 @@ A hardened, multi-architecture (`linux/amd64` and `linux/arm64`) self-hosted Git
   - `ephemeral` (default): Registers for a single job, exits cleanly, and restarts via Docker Compose for a fresh environment on every run.
   - `persistent`: Stores `.runner` and `.credentials` in per-repository named volumes (`RUNNER_CONFIG_DIR`) so containers can restart without storing a long-lived PAT.
 - **Recommended GitHub App Authentication**: Prefers short-lived GitHub App installation tokens (`GH_APP_*` with `openssl` RS256 JWT minting) paired with `RUNNER_MODE=ephemeral`, with fine-grained `GITHUB_PAT` or one-shot `REGISTRATION_TOKEN` registration via local `gh` CLI as fallbacks.
-- **Persistent Shared Caches**: Pre-configured named volumes for `AGENT_TOOLSDIRECTORY` / `RUNNER_TOOL_CACHE` (`/opt/hostedtoolcache`), shared tool/package caches (`/cache` for Vite+ `VP_HOME`, `uv` cache/Pythons/tools, pip, Go, Ansible, and `XDG_CACHE_HOME`), and same-mount `pnpm` hardlink store (`/runner-work/.pnpm-store`).
+- **Persistent Shared Caches**: Pre-configured named volumes for `AGENT_TOOLSDIRECTORY` / `RUNNER_TOOL_CACHE` (`/opt/hostedtoolcache`), shared tool/package caches (`/cache` for Vite+ `VP_HOME`, `uv` Pythons/tools, pip, Go, Ansible, and `XDG_CACHE_HOME`), and same-mount hardlink stores (`/runner-work/.pnpm-store` and `/runner-work/.uv-cache`).
 - **Automatic Workspace Cleanup & DinD Garbage Collection**: Job hooks (`hooks/job-started.sh`, `hooks/job-completed.sh`) prepare cache directories before each job, clean `$GITHUB_WORKSPACE` after completion, and run lock-guarded, throttled DinD pruning while keeping shared package and toolchain caches intact.
 - **Automated CI/CD & Maintenance**: Multi-arch GHCR builds (`ubuntu-26.04` and `ubuntu-26.04-arm`), daily `actions/runner` version-bump PRs, and weekly Dependabot updates.
 
@@ -158,12 +158,12 @@ Instead of baking language toolchains into the GHCR image, workflows provision t
 
 - `AGENT_TOOLSDIRECTORY` / `RUNNER_TOOL_CACHE` (`/opt/hostedtoolcache`, volume `runner-toolcache`): Shared `@actions/tool-cache` store used by `actions/setup-*`, `astral-sh/setup-uv`, and `swift-actions/setup-swift`.
 - `VP_HOME` (`/cache/vp`, volume `runner-pkgcache`): Shared Vite+ root for `vp` binaries, Vite+-managed Node.js versions, and package managers.
-- `UV_CACHE_DIR` (`/cache/uv`), `UV_PYTHON_INSTALL_DIR` (`/cache/uv/python`), `UV_TOOL_DIR` (`/cache/uv/tools`): Shared `uv` wheel cache, managed Python installations, and tool environments.
+- `UV_PYTHON_INSTALL_DIR` (`/cache/uv/python`) and `UV_TOOL_DIR` (`/cache/uv/tools`): Shared `uv`-managed Python installations and tool environments.
 - `XDG_CACHE_HOME` (`/cache/xdg`), `PIP_CACHE_DIR` (`/cache/pip`), `GOMODCACHE` (`/cache/go/mod`), `GOCACHE` (`/cache/go/build`), `ANSIBLE_COLLECTIONS_PATH` (`/cache/ansible/collections`): Shared package and CLI caches (including Firebase Emulator JARs under `$XDG_CACHE_HOME/firebase/emulators`).
 
-## `pnpm` Store Mount Layout
+## Same-Mount Hardlink Caches (`pnpm` & `uv`)
 
-`PNPM_STORE_DIR` and `npm_config_store_dir` are set to `/runner-work/.pnpm-store` (on the same `runner-work` volume as job workspaces) so `pnpm` can hardlink packages instead of falling back to cross-device copies or creating per-workspace stores. `hooks/job-completed.sh` preserves `/runner-work/.pnpm-store` when cleaning `$GITHUB_WORKSPACE`.
+`PNPM_STORE_DIR` / `npm_config_store_dir` (`/runner-work/.pnpm-store`) and `UV_CACHE_DIR` (`/runner-work/.uv-cache`) live on the same `runner-work` volume as job workspaces so `pnpm` (including `vp install`) and `uv` (`uv sync`) can hardlink packages directly into `node_modules` and `.venv` instead of falling back to cross-mount copies (`EXDEV`). `hooks/job-completed.sh` preserves both directories when cleaning `$GITHUB_WORKSPACE`.
 
 ## Upgrading from UID `1001` to `10001`
 
@@ -192,7 +192,7 @@ After each job finishes, `hooks/job-completed.sh` cleans `$GITHUB_WORKSPACE` and
 3. `docker image prune -af --filter "until=${DIND_GC_IMAGE_UNTIL}"` — Reclaims unused old tagged and dangling images while keeping recently pulled/built images warm.
 4. `docker builder prune -f --keep-storage="${DIND_GC_BUILDER_KEEP_STORAGE}"` — Caps BuildKit build cache storage.
 
-Shared package and toolchain caches (`/cache/*`, `/runner-work/.pnpm-store`, and `/opt/hostedtoolcache`) are never pruned.
+Shared package and toolchain caches (`/cache/*`, `/runner-work/.pnpm-store`, `/runner-work/.uv-cache`, and `/opt/hostedtoolcache`) are never pruned.
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
