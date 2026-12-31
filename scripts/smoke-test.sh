@@ -32,5 +32,6 @@ docker run --rm --entrypoint bash "${IMAGE}" -c '
   gh --version
   docker --version
   flock --version
+  shellcheck --version
   /opt/runner/bin/Runner.Listener --version
 '

@@ -22,6 +22,7 @@ RUN set -eux; \
         libatomic1 \
         openssh-client \
         openssl \
+        shellcheck \
         tar \
         unzip \
         xz-utils \

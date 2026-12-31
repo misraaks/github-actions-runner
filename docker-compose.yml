@@ -1,3 +1,19 @@
+x-runner-env: &runner-env
+  DOCKER_HOST: tcp://dind:2376
+  DOCKER_TLS_VERIFY: "1"
+  DOCKER_CERT_PATH: /certs/client
+  DIND_GC_INTERVAL_SECONDS: ${DIND_GC_INTERVAL_SECONDS:-86400}
+  DIND_GC_CONTAINER_UNTIL: ${DIND_GC_CONTAINER_UNTIL:-24h}
+  DIND_GC_IMAGE_UNTIL: ${DIND_GC_IMAGE_UNTIL:-336h}
+  DIND_GC_BUILDER_KEEP_STORAGE: ${DIND_GC_BUILDER_KEEP_STORAGE:-10GB}
+  RUNNER_MODE: ${RUNNER_MODE:-ephemeral}
+  RUNNER_LABELS: ${RUNNER_LABELS:-}
+  RUNNER_GROUP: ${RUNNER_GROUP:-}
+  GITHUB_PAT: ${GITHUB_PAT:-}
+  GH_APP_ID: ${GH_APP_ID:-}
+  GH_APP_INSTALLATION_ID: ${GH_APP_INSTALLATION_ID:-}
+  GH_APP_PRIVATE_KEY_PATH: ${GH_APP_PRIVATE_KEY_PATH:-}
+
 x-runner-defaults: &runner-defaults
   image: ${RUNNER_IMAGE:-ghcr.io/your-org/github-actions-runner:latest}
   restart: unless-stopped
@@ -15,20 +31,7 @@ x-runner-defaults: &runner-defaults
     init-volumes:
       condition: service_completed_successfully
   environment:
-    DOCKER_HOST: tcp://dind:2376
-    DOCKER_TLS_VERIFY: "1"
-    DOCKER_CERT_PATH: /certs/client
-    DIND_GC_INTERVAL_SECONDS: ${DIND_GC_INTERVAL_SECONDS:-86400}
-    DIND_GC_CONTAINER_UNTIL: ${DIND_GC_CONTAINER_UNTIL:-24h}
-    DIND_GC_IMAGE_UNTIL: ${DIND_GC_IMAGE_UNTIL:-336h}
-    DIND_GC_BUILDER_KEEP_STORAGE: ${DIND_GC_BUILDER_KEEP_STORAGE:-10GB}
-    RUNNER_MODE: ${RUNNER_MODE:-ephemeral}
-    RUNNER_LABELS: ${RUNNER_LABELS:-}
-    RUNNER_GROUP: ${RUNNER_GROUP:-}
-    GITHUB_PAT: ${GITHUB_PAT:-}
-    GH_APP_ID: ${GH_APP_ID:-}
-    GH_APP_INSTALLATION_ID: ${GH_APP_INSTALLATION_ID:-}
-    GH_APP_PRIVATE_KEY_PATH: ${GH_APP_PRIVATE_KEY_PATH:-}
+    <<: *runner-env
   volumes:
     - dind-certs:/certs:ro
     - runner-toolcache:/opt/hostedtoolcache
@@ -113,24 +116,11 @@ services:
     profiles:
       - single
     environment:
-      DOCKER_HOST: tcp://dind:2376
-      DOCKER_TLS_VERIFY: "1"
-      DOCKER_CERT_PATH: /certs/client
-      DIND_GC_INTERVAL_SECONDS: ${DIND_GC_INTERVAL_SECONDS:-86400}
-      DIND_GC_CONTAINER_UNTIL: ${DIND_GC_CONTAINER_UNTIL:-24h}
-      DIND_GC_IMAGE_UNTIL: ${DIND_GC_IMAGE_UNTIL:-336h}
-      DIND_GC_BUILDER_KEEP_STORAGE: ${DIND_GC_BUILDER_KEEP_STORAGE:-10GB}
+      <<: *runner-env
       GITHUB_REPO: ${GITHUB_REPO:-}
       GITHUB_ORG: ${GITHUB_ORG:-}
       RUNNER_NAME: ${RUNNER_NAME:-docker-runner}
-      RUNNER_MODE: ${RUNNER_MODE:-ephemeral}
-      RUNNER_LABELS: ${RUNNER_LABELS:-}
-      RUNNER_GROUP: ${RUNNER_GROUP:-}
       RUNNER_WORKDIR: /runner-work/default
-      GITHUB_PAT: ${GITHUB_PAT:-}
-      GH_APP_ID: ${GH_APP_ID:-}
-      GH_APP_INSTALLATION_ID: ${GH_APP_INSTALLATION_ID:-}
-      GH_APP_PRIVATE_KEY_PATH: ${GH_APP_PRIVATE_KEY_PATH:-}
 
 volumes:
   dind-certs:
