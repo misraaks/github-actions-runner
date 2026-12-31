@@ -18,6 +18,9 @@ updates:
       docker-images:
         patterns:
           - "*"
+        update-types:
+          - "minor"
+          - "patch"
     labels:
       - "dependencies"
 
@@ -39,6 +42,9 @@ updates:
       docker-compose:
         patterns:
           - "*"
+        update-types:
+          - "minor"
+          - "patch"
     labels:
       - "dependencies"
 

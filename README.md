@@ -5,7 +5,7 @@ A hardened, multi-architecture (`linux/amd64` and `linux/arm64`) self-hosted Git
 ## Features
 
 - **Hardened Non-Root Execution**: Runners execute as UID/GID `10001` (`runner`) with `no-new-privileges:true`, `cap_drop: [ALL]`, and configurable `mem_limit` / `pids_limit` guardrails, avoiding collisions with common host UIDs (`1000`, `1001`).
-- **Slim, Language-Agnostic Image**: Ships only base CLI tooling (`git`, `jq`, `gh`, `docker`/`buildx`/`compose`, `openssh-client`) plus the GitHub Actions runner; workflows provision their own language toolchains (`setup-vp`, `setup-uv`, `setup-java`, `setup-go`, `setup-swift`, etc.) directly into persistent shared cache volumes.
+- **Slim, Language-Agnostic Image**: Ships only base CLI tooling (`git`, `jq`, `gh`, `shellcheck`, `docker`/`buildx`/`compose`, `openssh-client`) plus the GitHub Actions runner; workflows provision their own language toolchains (`setup-vp`, `setup-uv`, `setup-java`, `setup-go`, `setup-swift`, etc.) directly into persistent shared cache volumes.
 - **Isolated Docker-in-Docker (DinD)**: Jobs run Docker builds and containers against an isolated `docker:29-dind` sidecar over TLS (`DOCKER_TLS_VERIFY=1`) instead of mounting the host Docker socket, with configurable memory/PID limits and an optional `docker:29-dind-rootless` Compose override.
 - **Ephemeral & Persistent Modes**:
   - `ephemeral` (default): Registers for a single job, exits cleanly, and restarts via Docker Compose for a fresh environment on every run.
@@ -13,7 +13,7 @@ A hardened, multi-architecture (`linux/amd64` and `linux/arm64`) self-hosted Git
 - **Recommended GitHub App Authentication**: Prefers short-lived GitHub App installation tokens (`GH_APP_*` with `openssl` RS256 JWT minting) paired with `RUNNER_MODE=ephemeral`, with fine-grained `GITHUB_PAT` or one-shot `REGISTRATION_TOKEN` registration via local `gh` CLI as fallbacks.
 - **Persistent Shared Caches**: Pre-configured named volumes for `AGENT_TOOLSDIRECTORY` / `RUNNER_TOOL_CACHE` (`/opt/hostedtoolcache`), shared tool/package caches (`/cache` for Vite+ `VP_HOME`, `uv` Pythons/tools, pip, Go, Ansible, and `XDG_CACHE_HOME`), and same-mount hardlink stores (`/runner-work/.pnpm-store` and `/runner-work/.uv-cache`).
 - **Automatic Workspace Cleanup & DinD Garbage Collection**: Job hooks (`hooks/job-started.sh`, `hooks/job-completed.sh`) prepare cache directories before each job, clean `$GITHUB_WORKSPACE` after completion, and run lock-guarded, throttled DinD pruning while keeping shared package and toolchain caches intact.
-- **Automated CI/CD & Maintenance**: Multi-arch GHCR builds (`ubuntu-26.04` and `ubuntu-26.04-arm`), daily `actions/runner` version-bump PRs, and weekly Dependabot updates.
+- **Automated CI/CD & Maintenance**: Multi-arch GHCR builds (`ubuntu-26.04` and `ubuntu-26.04-arm`), weekly `actions/runner` version-bump PRs, and weekly Dependabot updates.
 
 ## Prerequisites
 
