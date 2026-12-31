@@ -9,7 +9,7 @@ ARG TARGETARCH
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Upgrade base packages and install base tooling, official Docker CLI/Buildx/Compose, GitHub CLI, and mise
+# Upgrade base packages and install base tooling, official Docker CLI/Buildx/Compose, and GitHub CLI
 RUN set -eux; \
     apt-get update; \
     apt-get upgrade -y --no-install-recommends; \
@@ -35,17 +35,12 @@ RUN set -eux; \
     chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg; \
     echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
         > /etc/apt/sources.list.d/github-cli.list; \
-    curl -fsSL https://mise.jdx.dev/gpg-key.pub -o /etc/apt/keyrings/mise-archive-keyring.asc; \
-    chmod a+r /etc/apt/keyrings/mise-archive-keyring.asc; \
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/mise-archive-keyring.asc] https://mise.jdx.dev/deb stable main" \
-        > /etc/apt/sources.list.d/mise.list; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
         docker-ce-cli \
         docker-buildx-plugin \
         docker-compose-plugin \
-        gh \
-        mise; \
+        gh; \
     rm -rf /var/lib/apt/lists/*
 
 # Create non-root runner user with unallocated high UID/GID 10001 to avoid host user collisions (e.g. 1000, 1001)
@@ -56,11 +51,10 @@ RUN set -eux; \
         /opt/runner/config \
         /opt/runner/hooks \
         /opt/hostedtoolcache \
-        /opt/mise/config \
-        /opt/mise/data \
-        /opt/mise/state \
-        /cache/mise \
+        /cache/vp \
         /cache/uv \
+        /cache/uv/python \
+        /cache/uv/tools \
         /cache/pip \
         /cache/go/mod \
         /cache/go/build \
@@ -92,20 +86,16 @@ RUN set -eux; \
     rm -f "${TARBALL}"; \
     /opt/runner/bin/installdependencies.sh; \
     rm -rf /var/lib/apt/lists/*; \
-    chown -R 10001:10001 /opt/runner /opt/hostedtoolcache /opt/mise /cache /runner-work
+    chown -R 10001:10001 /opt/runner /opt/hostedtoolcache /cache /runner-work
 
 ENV AGENT_TOOLSDIRECTORY=/opt/hostedtoolcache \
     RUNNER_TOOL_CACHE=/opt/hostedtoolcache \
-    MISE_DATA_DIR=/opt/mise/data \
-    MISE_CONFIG_DIR=/opt/mise/config \
-    MISE_GLOBAL_CONFIG_FILE=/opt/mise/config/config.toml \
-    MISE_STATE_DIR=/opt/mise/state \
-    MISE_CACHE_DIR=/cache/mise \
-    MISE_YES=1 \
-    MISE_NOT_FOUND_AUTO_INSTALL=false \
+    VP_HOME=/cache/vp \
     PNPM_STORE_DIR=/runner-work/.pnpm-store \
     npm_config_store_dir=/runner-work/.pnpm-store \
     UV_CACHE_DIR=/cache/uv \
+    UV_PYTHON_INSTALL_DIR=/cache/uv/python \
+    UV_TOOL_DIR=/cache/uv/tools \
     PIP_CACHE_DIR=/cache/pip \
     GOMODCACHE=/cache/go/mod \
     GOCACHE=/cache/go/build \
@@ -115,7 +105,6 @@ ENV AGENT_TOOLSDIRECTORY=/opt/hostedtoolcache \
     ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/opt/runner/hooks/job-completed.sh
 
 COPY --chmod=0755 scripts/entrypoint.sh /opt/runner/entrypoint.sh
-COPY --chmod=0755 scripts/init-tools.sh /opt/runner/init-tools.sh
 COPY --chmod=0755 hooks/ /opt/runner/hooks/
 
 USER runner

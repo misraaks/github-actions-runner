@@ -14,8 +14,6 @@ x-runner-defaults: &runner-defaults
       condition: service_healthy
     init-volumes:
       condition: service_completed_successfully
-    init-tools:
-      condition: service_completed_successfully
   environment:
     DOCKER_HOST: tcp://dind:2376
     DOCKER_TLS_VERIFY: "1"
@@ -27,7 +25,6 @@ x-runner-defaults: &runner-defaults
     RUNNER_MODE: ${RUNNER_MODE:-ephemeral}
     RUNNER_LABELS: ${RUNNER_LABELS:-}
     RUNNER_GROUP: ${RUNNER_GROUP:-}
-    RUNNER_TOOLS: ${RUNNER_TOOLS-node@24}
     GITHUB_PAT: ${GITHUB_PAT:-}
     GH_APP_ID: ${GH_APP_ID:-}
     GH_APP_INSTALLATION_ID: ${GH_APP_INSTALLATION_ID:-}
@@ -35,7 +32,6 @@ x-runner-defaults: &runner-defaults
   volumes:
     - dind-certs:/certs:ro
     - runner-toolcache:/opt/hostedtoolcache
-    - runner-mise:/opt/mise
     - runner-pkgcache:/cache
     - runner-work:/runner-work
   networks:
@@ -85,18 +81,17 @@ services:
         set -euo pipefail
         mkdir -p \
           /opt/hostedtoolcache \
-          /opt/mise/config \
-          /opt/mise/data \
-          /opt/mise/state \
-          /cache/mise \
+          /cache/vp \
           /cache/uv \
+          /cache/uv/python \
+          /cache/uv/tools \
           /cache/pip \
           /cache/go/mod \
           /cache/go/build \
           /cache/ansible/collections \
           /cache/xdg \
           /runner-work/.pnpm-store
-        find /opt/hostedtoolcache /opt/mise /cache /runner-work \
+        find /opt/hostedtoolcache /cache /runner-work \
           \( ! -uid 10001 -o ! -gid 10001 \) \
           -exec chown -h 10001:10001 {} +
         if [ -d /runner-configs ]; then
@@ -106,30 +101,8 @@ services:
         fi
     volumes:
       - runner-toolcache:/opt/hostedtoolcache
-      - runner-mise:/opt/mise
       - runner-pkgcache:/cache
       - runner-work:/runner-work
-    networks:
-      - runner-net
-
-  init-tools:
-    image: ${RUNNER_IMAGE:-ghcr.io/your-org/github-actions-runner:latest}
-    user: "10001:10001"
-    restart: "no"
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    depends_on:
-      init-volumes:
-        condition: service_completed_successfully
-    entrypoint: ["/opt/runner/init-tools.sh"]
-    environment:
-      RUNNER_TOOLS: ${RUNNER_TOOLS-node@24}
-      RUNNER_TOOLS_UPGRADE: ${RUNNER_TOOLS_UPGRADE:-false}
-    volumes:
-      - runner-mise:/opt/mise
-      - runner-pkgcache:/cache
     networks:
       - runner-net
 
@@ -153,7 +126,6 @@ services:
       RUNNER_MODE: ${RUNNER_MODE:-ephemeral}
       RUNNER_LABELS: ${RUNNER_LABELS:-}
       RUNNER_GROUP: ${RUNNER_GROUP:-}
-      RUNNER_TOOLS: ${RUNNER_TOOLS-node@24}
       RUNNER_WORKDIR: /runner-work/default
       GITHUB_PAT: ${GITHUB_PAT:-}
       GH_APP_ID: ${GH_APP_ID:-}
@@ -164,7 +136,6 @@ volumes:
   dind-certs:
   dind-storage:
   runner-toolcache:
-  runner-mise:
   runner-pkgcache:
   runner-work:
 

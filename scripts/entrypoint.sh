@@ -280,17 +280,9 @@ run_persistent() {
     exec "${RUNNER_DIR}/run.sh"
 }
 
-load_mise_env() {
-    if [[ -r /opt/mise/env.sh ]]; then
-        # shellcheck disable=SC1091
-        source /opt/mise/env.sh
-    fi
-}
-
 main() {
     local target_url
     mkdir -p "${RUNNER_WORKDIR}"
-    load_mise_env
     cd "${RUNNER_DIR}"
 
     target_url="$(resolve_target_url)"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Clean job workspace contents after completion while preserving /cache, /opt/hostedtoolcache, /opt/mise, and /runner-work/.pnpm-store.
+# Clean job workspace contents after completion while preserving /cache, /opt/hostedtoolcache, and /runner-work/.pnpm-store.
 if [[ -n "${GITHUB_WORKSPACE:-}" ]] && [[ -d "${GITHUB_WORKSPACE}" ]]; then
     case "${GITHUB_WORKSPACE}" in
         /|/cache|/cache/*|/opt|/opt/*|/runner-work|/runner-work/.pnpm-store|/runner-work/.pnpm-store/*)
@@ -14,7 +14,7 @@ if [[ -n "${GITHUB_WORKSPACE:-}" ]] && [[ -d "${GITHUB_WORKSPACE}" ]]; then
 fi
 
 # Throttled (default: at most once per 24h) bounded DinD garbage collection.
-# Preserves /cache/*, /runner-work/.pnpm-store, /opt/hostedtoolcache, and /opt/mise.
+# Preserves /cache/*, /runner-work/.pnpm-store, and /opt/hostedtoolcache.
 if command -v docker >/dev/null 2>&1; then
     GC_STATE_DIR="${DIND_GC_STATE_DIR:-/cache}"
     GC_STAMP="${GC_STATE_DIR}/.last-docker-gc"
