@@ -14,7 +14,7 @@ docker run --rm --entrypoint bash "${IMAGE}" -c '
   test "${AGENT_TOOLSDIRECTORY}" = "/opt/hostedtoolcache"
   test "${RUNNER_TOOL_CACHE}" = "/opt/hostedtoolcache"
   test "${VP_HOME}" = "/cache/vp"
-  test "${UV_CACHE_DIR}" = "/cache/uv"
+  test "${UV_CACHE_DIR}" = "/runner-work/.uv-cache"
   test "${UV_PYTHON_INSTALL_DIR}" = "/cache/uv/python"
   test "${UV_TOOL_DIR}" = "/cache/uv/tools"
   test "${XDG_CACHE_HOME}" = "/cache/xdg"
@@ -26,6 +26,7 @@ docker run --rm --entrypoint bash "${IMAGE}" -c '
   test -w /cache/uv/tools
   test -w /cache/xdg
   test -w /runner-work/.pnpm-store
+  test -w /runner-work/.uv-cache
   git --version
   jq --version
   gh --version

@@ -82,7 +82,6 @@ services:
         mkdir -p \
           /opt/hostedtoolcache \
           /cache/vp \
-          /cache/uv \
           /cache/uv/python \
           /cache/uv/tools \
           /cache/pip \
@@ -90,7 +89,8 @@ services:
           /cache/go/build \
           /cache/ansible/collections \
           /cache/xdg \
-          /runner-work/.pnpm-store
+          /runner-work/.pnpm-store \
+          /runner-work/.uv-cache
         find /opt/hostedtoolcache /cache /runner-work \
           \( ! -uid 10001 -o ! -gid 10001 \) \
           -exec chown -h 10001:10001 {} +
